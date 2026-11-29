@@ -1,14 +1,14 @@
 # Builds the Linux packages (docs/PACKAGING.md): the Flatpak, the AppImage,
 # and the Nix packages. Slower than CI (the Flatpak compiles libmpv, the
 # AppImage and Nix builds compile the workspace with fat LTO or from
-# scratch), so it runs only when packaging could have changed, on main,
+# scratch), so it runs only when packaging could have changed, in releases,
 # and by hand. GitHub only: the local Gitea runner (Podman, no privileges)
 # cannot run flatpak-builder or Nix's installer.
 name: Packaging
 
 on:
-  push:
-    branches: [main]
+  # Pushes to main build these through release.yml, which publishes them.
+  workflow_call:
   pull_request:
     paths:
       - Cargo.lock
