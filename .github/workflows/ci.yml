@@ -83,10 +83,11 @@ jobs:
       # not necessarily the platform and build-tools this project targets;
       # install them explicitly rather than rely on the image's contents or
       # on the Android Gradle plugin downloading them mid-build.
-      - name: Install Android SDK packages
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      # Not every runner image has the Android SDK (the local Gitea runner's
+      # doesn't), so set it up, with licences accepted, on all of them.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-37.0 build-tools;37.0.0
       - uses: gradle/actions/setup-gradle@v6
       # Sign with Marathon's key, so each build's APK installs over the last
       # (docs/ANDROID.md "Signing"). Only for pushes to this repository and

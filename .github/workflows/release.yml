@@ -25,10 +25,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-      - name: Install Android SDK packages
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      # Not every runner image has the Android SDK (the local Gitea runner's
+      # doesn't), so set it up, with licences accepted, on all of them.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-37.0 build-tools;37.0.0
       - uses: gradle/actions/setup-gradle@v6
       # Unlike the CI job, a release without Marathon's key is useless: it
       # could not update the build before it. So refuse to publish one.
