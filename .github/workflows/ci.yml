@@ -21,14 +21,8 @@ jobs:
       - run: cargo fmt --all --check
 
   check:
-    name: build, clippy, test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # macos-latest is Apple Silicon. The local Gitea runner is Linux
-        # only, so macOS builds are GitHub's.
-        os: ${{ fromJSON(github.server_url == 'https://github.com' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    name: build, clippy, test (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -38,23 +32,43 @@ jobs:
       # marathon-mpv links the system libmpv, found with pkg-config; gilrs
       # (gamepads, in marathon-desktop) needs libudev on Linux; the
       # optional HDMI-CEC input (M7) needs libcec, whose pkg-config file
-      # requires p8-platform's (not pulled in without recommends). ffmpeg is for
-      # the M13 transcoding tests, which skip themselves without it.
-      - name: Install libmpv, libudev, and libcec (Linux)
-        if: runner.os == 'Linux'
+      # requires p8-platform's (not pulled in without recommends). ffmpeg is
+      # for the M13 transcoding tests, which skip themselves without it.
+      - name: Install libmpv, libudev, libcec, and ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmpv-dev libudev-dev libcec-dev libp8-platform-dev ffmpeg
-      - name: Install libmpv and libcec (macOS)
-        if: runner.os == 'macOS'
-        # libarchive is keg-only, but mpv.pc requires it, so pkg-config
-        # needs to be pointed at it.
+      - run: cargo build --workspace --all-targets --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      # The default build leaves HDMI-CEC out; check the desktop app with
+      # it too (M7). Its tests need no CEC hardware.
+      - name: With the input-cec feature
+        run: |
+          features=marathon-desktop/input-cec,marathon-input-cec/libcec
+          cargo clippy -p marathon-desktop -p marathon-input-cec --all-targets --locked --features $features -- -D warnings
+          cargo test -p marathon-desktop -p marathon-input-cec --locked --features $features
+
+  # The same on macOS (Apple Silicon). GitHub only: the local Gitea runner
+  # is a Linux container runner. (Not a matrix with the job above: Gitea
+  # cannot expand a matrix that depends on the forge.)
+  check-macos:
+    name: build, clippy, test (macos-latest)
+    if: github.server_url == 'https://github.com'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # libarchive is keg-only, but mpv.pc requires it, so pkg-config
+      # needs to be pointed at it.
+      - name: Install libmpv and libcec
         run: |
           brew install mpv libcec pkgconf
           echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
       - run: cargo build --workspace --all-targets --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      # The default build leaves HDMI-CEC out; check the desktop app with
-      # it too (M7). Its tests need no CEC hardware.
       - name: With the input-cec feature
         run: |
           features=marathon-desktop/input-cec,marathon-input-cec/libcec
