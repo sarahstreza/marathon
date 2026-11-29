@@ -1452,3 +1452,179 @@ fn giving_up_after_failures_cues_stopped() {
     h.tuner.start(Some(1)).unwrap();
     assert_eq!(h.take_ui().last(), Some(&UiEvent::Stopped));
 }
+
+/// A harness on channel 1 of `channels`, with flipping delayed by
+/// [`FLIP`], and the journal and cues so far taken.
+fn flipping(channels: u32) -> Harness {
+    let mut h = Harness::new(channels, 2);
+    h.tuner.config.flip_delay = FLIP;
+    h.tuner.start(Some(1)).unwrap();
+    h.take();
+    h.take_ui();
+    h.take_events();
+    h
+}
+
+const FLIP: Duration = Duration::from_millis(400);
+
+/// Which channels the journal asked the server for.
+fn tuned(entries: &[Entry]) -> Vec<&str> {
+    entries
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Now(c) => Some(c.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn flipping_tunes_only_the_channel_the_viewer_stops_on() {
+    let mut h = flipping(5);
+    // Three quick presses: each moves the banner at once, and nothing
+    // touches the server or the player while what was on keeps playing.
+    for _ in 0..3 {
+        h.action(Action::ChannelUp);
+        h.advance_clock(FLIP - Duration::from_millis(1));
+        h.tuner.tick();
+    }
+    assert_eq!(
+        h.take_ui(),
+        vec![
+            UiEvent::Tuning(banner(2, "c2-0")),
+            UiEvent::Tuning(banner(3, "c3-0")),
+            UiEvent::Tuning(banner(4, "c4-0")),
+        ]
+    );
+    assert_eq!(h.take(), vec![]);
+    assert!(h.tuner.flipping());
+    assert_eq!(h.tuner.now().unwrap().channel_id, "c1");
+    // Each press restarted the wait.
+    assert_eq!(
+        h.tuner.next_deadline(),
+        Some(h.clock.get() + Duration::from_millis(1))
+    );
+
+    // The wait passes: progress on channel 1 is saved, then channel 4
+    // (and only channel 4) is tuned.
+    h.advance_clock(Duration::from_millis(1));
+    h.tuner.tick();
+    let entries = h.take();
+    assert!(
+        matches!(&entries[0], Entry::Progress(c, _) if c == "c1"),
+        "{entries:?}"
+    );
+    assert_eq!(tuned(&entries), vec!["c4"]);
+    assert_eq!(entries.last(), Some(&load("c4-0", 0)));
+    assert!(!h.tuner.flipping());
+    assert_eq!(
+        h.take_ui(),
+        vec![
+            UiEvent::Tuning(banner(4, "c4-0")),
+            UiEvent::Playing {
+                banner: banner(4, "c4-0"),
+                announce: true
+            },
+        ]
+    );
+
+    // Flipping down steps from where it landed.
+    h.action(Action::ChannelDown);
+    h.advance_clock(FLIP);
+    h.tuner.tick();
+    assert_eq!(tuned(&h.take()), vec!["c3"]);
+}
+
+#[test]
+fn flipping_back_around_to_the_playing_channel_tunes_nothing() {
+    let mut h = flipping(3);
+    for _ in 0..3 {
+        h.action(Action::ChannelUp);
+    }
+    h.take_ui();
+    h.advance_clock(FLIP);
+    h.tuner.tick();
+    assert_eq!(h.take(), vec![]);
+    assert_eq!(
+        h.take_ui(),
+        vec![UiEvent::Playing {
+            banner: banner(1, "c1-0"),
+            announce: true
+        }]
+    );
+    assert!(!h.tuner.flipping());
+}
+
+#[test]
+fn other_actions_tune_the_flip_first() {
+    let mut h = flipping(3);
+    h.action(Action::ChannelUp);
+    // Pausing pauses the channel the banner shows, not the one behind it.
+    h.action(Action::Pause);
+    let entries = h.take();
+    assert_eq!(tuned(&entries), vec!["c2"]);
+    assert_eq!(h.tuner.now().unwrap().channel_id, "c2");
+    let load_at = entries.iter().position(|e| *e == load("c2-0", 0)).unwrap();
+    let pause_at = entries
+        .iter()
+        .position(|e| *e == Entry::Pause(true))
+        .unwrap();
+    assert!(load_at < pause_at, "{entries:?}");
+    // Nothing is left to tune later.
+    assert!(!h.tuner.flipping());
+    assert_eq!(h.tuner.next_deadline(), None, "paused, and no flip pending");
+
+    // Up/down through the guide-less arrows flip too, and Select with
+    // nothing open (show info) tunes.
+    h.action(Action::Navigate {
+        direction: Direction::Up,
+    });
+    assert!(h.tuner.flipping());
+    assert_eq!(tuned(&h.take()), Vec::<&str>::new());
+    h.action(Action::Select);
+    assert_eq!(tuned(&h.take()), vec!["c3"]);
+}
+
+#[test]
+fn choosing_a_channel_back_or_standby_drop_the_flip() {
+    let mut h = flipping(4);
+    let quiet = |n: u32| UiEvent::Playing {
+        banner: banner(n, &format!("c{n}-0")),
+        announce: false,
+    };
+
+    // A channel chosen outright replaces the flip: the banner goes back
+    // to what is on, then announces the choice.
+    h.action(Action::ChannelUp);
+    h.take_ui();
+    h.action(Action::GoToChannel { number: 3 });
+    assert_eq!(tuned(&h.take()), vec!["c3"]);
+    assert_eq!(
+        h.take_ui()[..2],
+        [quiet(1), UiEvent::Tuning(banner(3, "c3-0"))]
+    );
+    assert!(!h.tuner.flipping());
+
+    // Choosing the channel already on just drops the flip.
+    h.action(Action::ChannelUp);
+    h.take_ui();
+    h.action(Action::GoToChannel { number: 3 });
+    assert_eq!(h.take(), vec![]);
+    assert_eq!(h.take_ui(), vec![quiet(3)]);
+
+    // Back is "never mind".
+    h.action(Action::ChannelUp);
+    h.take_ui();
+    h.action(Action::Back);
+    assert_eq!(h.take_ui(), vec![quiet(3), UiEvent::Hide]);
+
+    // So is standby, and nothing is tuned later behind its back.
+    h.action(Action::ChannelUp);
+    h.take_ui();
+    h.action(Action::Standby);
+    assert_eq!(h.take_ui(), vec![quiet(3), UiEvent::Hide]);
+    h.advance_clock(FLIP);
+    h.tuner.tick();
+    assert_eq!(tuned(&h.take()), Vec::<&str>::new());
+    assert_eq!(h.tuner.now().unwrap().channel_id, "c3");
+}

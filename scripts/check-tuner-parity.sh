@@ -14,6 +14,10 @@ kotlin="$root/android/core/src/test/kotlin/marathon/core/TunerTest.kt"
 
 # name<TAB>reason
 SKIP=$(cat <<'LIST'
+choosing_a_channel_back_or_standby_drop_the_flip	flip_delay is a desktop setting; the Android Tuner tunes on every press
+flipping_back_around_to_the_playing_channel_tunes_nothing	flip_delay is a desktop setting; the Android Tuner tunes on every press
+flipping_tunes_only_the_channel_the_viewer_stops_on	flip_delay is a desktop setting; the Android Tuner tunes on every press
+other_actions_tune_the_flip_first	flip_delay is a desktop setting; the Android Tuner tunes on every press
 LIST
 )
 

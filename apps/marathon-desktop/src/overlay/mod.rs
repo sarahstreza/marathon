@@ -155,6 +155,12 @@ impl Overlay {
         match msg {
             OverlayMsg::Ui(cue) => self.cue(cue, now),
             OverlayMsg::Progress(progress) => {
+                if self.tuning {
+                    // The banner names the channel being tuned (or
+                    // flipped to), but this is still the old channel's
+                    // playback: it would show the wrong progress bar.
+                    return false;
+                }
                 self.progress = progress;
                 self.progress_at = now;
                 // Video frames redraw the banner while playing; this
@@ -323,6 +329,33 @@ mod tests {
         let gone = t0 + Duration::from_millis(500) + BANNER_HOLD + Duration::from_secs(1);
         assert!(!overlay.visible(gone));
         assert_eq!(overlay.wake(gone), Wake::Idle);
+    }
+
+    #[test]
+    fn progress_of_the_old_channel_is_ignored_while_tuning() {
+        let (mut overlay, feed, _) = overlay();
+        let t0 = Instant::now();
+        feed.send(OverlayMsg::Ui(UiEvent::Tuning(banner(2))));
+        feed.send(OverlayMsg::Progress(Progress {
+            position_ms: Some(60_000),
+            duration_ms: Some(120_000),
+            paused: false,
+        }));
+        overlay.pump(t0);
+        assert_eq!(overlay.progress, Progress::default());
+
+        feed.send(OverlayMsg::Ui(UiEvent::Playing {
+            banner: banner(2),
+            announce: true,
+        }));
+        let progress = Progress {
+            position_ms: Some(1_000),
+            duration_ms: Some(90_000),
+            paused: false,
+        };
+        feed.send(OverlayMsg::Progress(progress));
+        overlay.pump(t0);
+        assert_eq!(overlay.progress, progress);
     }
 
     #[test]

@@ -15,7 +15,7 @@
 //! - [`Tuner::handle_player_event`] when the player starts, finishes, or
 //!   fails an item;
 //! - [`Tuner::tick`] by [`Tuner::next_deadline`], for periodic progress
-//!   reports.
+//!   reports and for tuning a channel the viewer flipped to.
 //!
 //! Tuning and Advancing are transient: they happen inside those calls,
 //! which block on the [`Api`]. Between calls the tuner is [`State::Idle`]
@@ -36,6 +36,10 @@
 //! - Standby (PLAN.md M7): [`Action::Standby`] pauses and reports progress,
 //!   and [`Action::Wake`] resumes, but only if standby was what paused it.
 //!   Anything that starts playback (play, tune, skip) also ends standby.
+//! - Flipping: with a nonzero [`TunerConfig::flip_delay`], channel up and
+//!   down only move the banner at first. The channel is tuned once the
+//!   viewer stops pressing for that long, so flipping from 3 to 22 tunes
+//!   22 alone, rather than every channel on the way (see [`Dial`]).
 //! - "Keeps going": an item that fails to load or play is skipped with an
 //!   [`Event::Error`]. After [`TunerConfig::max_consecutive_failures`]
 //!   failures in a row the tuner stops retrying and says so, rather than
@@ -69,6 +73,12 @@ pub struct TunerConfig {
     pub max_consecutive_failures: u32,
     /// This client's ID, used to find the channel it watched last.
     pub client_id: Option<String>,
+    /// How long channel up/down waits for another press before tuning.
+    /// Each press moves the banner at once, and what was playing keeps
+    /// playing until the delay passes, so flipping through several
+    /// channels in a row tunes only the one the viewer stops on. Zero
+    /// tunes on every press.
+    pub flip_delay: Duration,
 }
 
 impl Default for TunerConfig {
@@ -80,6 +90,7 @@ impl Default for TunerConfig {
             finished_fraction: 0.02,
             max_consecutive_failures: 5,
             client_id: None,
+            flip_delay: Duration::ZERO,
         }
     }
 }
@@ -165,6 +176,17 @@ pub struct Playing {
     last_report: Instant,
 }
 
+/// A channel the viewer has flipped to with channel up/down but that is
+/// not tuned yet (see [`TunerConfig::flip_delay`]). The banner already
+/// shows it; further flips step on from it.
+#[derive(Debug, Clone, PartialEq)]
+struct Dial {
+    channel_id: String,
+    channel_number: u32,
+    /// When to tune it, unless the viewer flips again first.
+    due: Instant,
+}
+
 /// Receives the tuner's [`Event`]s.
 pub type EventSink = Box<dyn FnMut(Event) + Send>;
 
@@ -187,6 +209,8 @@ pub struct Tuner<A, P, C = SystemClock> {
     /// In standby: whether waking should resume playback (it was playing
     /// when standby began). `None` when not in standby.
     standby: Option<bool>,
+    /// A channel flipped to but not tuned yet.
+    dial: Option<Dial>,
 }
 
 impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
@@ -203,6 +227,7 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
             ui: Box::new(|cue| tracing::debug!(?cue, "ui")),
             failures: 0,
             standby: None,
+            dial: None,
         }
     }
 
@@ -349,6 +374,7 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
     /// Handles one action from the bus. Actions this client does not
     /// support yet are logged and ignored.
     pub fn handle_action(&mut self, action: Action) -> Result<Flow, TunerError> {
+        self.settle_dial(&action);
         match action {
             Action::ChannelUp => self.step_channel(1)?,
             Action::ChannelDown => self.step_channel(-1)?,
@@ -446,25 +472,97 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
         }
     }
 
-    /// Reports progress if the interval has passed. Call by
+    /// Tunes a channel flipped to once [`TunerConfig::flip_delay`] has
+    /// passed, and reports progress if the interval has passed. Call by
     /// [`Tuner::next_deadline`].
+    ///
+    /// A failed tune is logged, not returned; whatever was playing keeps
+    /// playing, as after a failed [`Tuner::handle_action`].
     pub fn tick(&mut self) {
-        if let Some(deadline) = self.next_deadline()
+        if self
+            .dial
+            .as_ref()
+            .is_some_and(|dial| self.clock.now() >= dial.due)
+            && let Err(err) = self.commit_dial()
+        {
+            tracing::warn!(%err, "cannot tune the channel flipped to");
+        }
+        if let Some(deadline) = self.progress_deadline()
             && self.clock.now() >= deadline
         {
             self.report_progress();
         }
     }
 
-    /// When [`Tuner::tick`] next has work to do: the next periodic progress
-    /// report, while something is playing and not paused.
+    /// When [`Tuner::tick`] next has work to do: tuning a channel flipped
+    /// to, or the next periodic progress report while something is
+    /// playing and not paused, whichever comes first.
     pub fn next_deadline(&self) -> Option<Instant> {
+        let dial = self.dial.as_ref().map(|d| d.due);
+        match (dial, self.progress_deadline()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn progress_deadline(&self) -> Option<Instant> {
         match &self.state {
             State::Playing(p) if !self.player.is_paused() => {
                 Some(p.last_report + self.config.progress_interval)
             }
             _ => None,
         }
+    }
+
+    /// Whether a channel has been flipped to but not tuned yet.
+    pub fn flipping(&self) -> bool {
+        self.dial.is_some()
+    }
+
+    /// Decides what an action means for a channel flipped to but not
+    /// tuned yet, before the action itself is handled:
+    ///
+    /// - channel up/down flip on from it (handled by the action);
+    /// - an explicit choice of channel replaces it, and Back, standby,
+    ///   and quit drop it: the overlay goes back to what is playing;
+    /// - anything else (pause, seek, skip, info, the guide, …) tunes it
+    ///   now, so the action applies to the channel the banner shows.
+    ///
+    /// `Navigate` and `Select` decide nothing here: they resolve to
+    /// another action, which then does.
+    fn settle_dial(&mut self, action: &Action) {
+        if self.dial.is_none() {
+            return;
+        }
+        match action {
+            Action::ChannelUp | Action::ChannelDown | Action::Navigate { .. } | Action::Select => {}
+            Action::GoToChannel { .. }
+            | Action::GoToChannelId { .. }
+            | Action::Back
+            | Action::Standby
+            | Action::Quit => {
+                self.dial = None;
+                self.cue_current(false);
+            }
+            _ => {
+                if let Err(err) = self.commit_dial() {
+                    tracing::warn!(%err, "cannot tune the channel flipped to");
+                }
+            }
+        }
+    }
+
+    /// Tunes the channel flipped to, if any. Flipping all the way around
+    /// back to the channel playing just puts its banner back.
+    fn commit_dial(&mut self) -> Result<(), TunerError> {
+        let Some(dial) = self.dial.take() else {
+            return Ok(());
+        };
+        if self.now().map(|n| n.channel_id.as_str()) == Some(dial.channel_id.as_str()) {
+            self.cue_current(true);
+            return Ok(());
+        }
+        self.tune(&dial.channel_id)
     }
 
     /// Tells the server where playback is. Called on the interval, on
@@ -862,8 +960,10 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
         self.play(now, true)
     }
 
-    /// Tunes `step` channels up or down from the current one, skipping
-    /// channels with nothing to play and wrapping around.
+    /// Tunes `step` channels up or down from the current one (or from the
+    /// one flipped to, if a flip is pending), skipping channels with
+    /// nothing to play and wrapping around. With a nonzero
+    /// [`TunerConfig::flip_delay`] the tune waits; see [`Dial`].
     fn step_channel(&mut self, step: i32) -> Result<(), TunerError> {
         if self.channels.is_empty() {
             self.refresh_channels()?;
@@ -873,7 +973,10 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
         if watchable.is_empty() {
             return Err(TunerError::NoChannels);
         }
-        let current = self.now().map(|n| n.channel_number);
+        let current = match &self.dial {
+            Some(dial) => Some(dial.channel_number),
+            None => self.now().map(|n| n.channel_number),
+        };
         let target = match current {
             None => watchable[0],
             Some(number) if step > 0 => watchable
@@ -886,8 +989,18 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
                 .find(|c| c.number < number)
                 .unwrap_or(&watchable[watchable.len() - 1]),
         };
-        let id = target.id.clone();
-        self.tune(&id)
+        if self.config.flip_delay.is_zero() {
+            let id = target.id.clone();
+            return self.tune(&id);
+        }
+        let cue = UiEvent::Tuning(Banner::from_summary(target));
+        self.dial = Some(Dial {
+            channel_id: target.id.clone(),
+            channel_number: target.number,
+            due: self.clock.now() + self.config.flip_delay,
+        });
+        self.cue(cue);
+        Ok(())
     }
 
     /// Tunes to the channel matching `wanted`, refreshing the channel list
