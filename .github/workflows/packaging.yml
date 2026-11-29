@@ -2,7 +2,8 @@
 # and the Nix packages. Slower than CI (the Flatpak compiles libmpv, the
 # AppImage and Nix builds compile the workspace with fat LTO or from
 # scratch), so it runs only when packaging could have changed, on main,
-# and by hand.
+# and by hand. GitHub only: the local Gitea runner (Podman, no privileges)
+# cannot run flatpak-builder or Nix's installer.
 name: Packaging
 
 on:
@@ -22,6 +23,7 @@ jobs:
   flatpak:
     name: flatpak
     runs-on: ubuntu-latest
+    if: github.server_url == 'https://github.com'
     steps:
       - uses: actions/checkout@v7
       - name: Install flatpak-builder
@@ -45,6 +47,7 @@ jobs:
   appimage:
     name: appimage
     runs-on: ubuntu-latest
+    if: github.server_url == 'https://github.com'
     steps:
       - uses: actions/checkout@v7
       - run: packaging/appimage/build.sh
@@ -80,6 +83,7 @@ jobs:
   nix:
     name: nix
     runs-on: ubuntu-latest
+    if: github.server_url == 'https://github.com'
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31

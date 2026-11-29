@@ -28,6 +28,8 @@ jobs:
         # macos-latest is Apple Silicon.
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # The local Gitea runner is Linux only: macOS builds are GitHub's.
+    if: github.server_url == 'https://github.com' || matrix.os == 'ubuntu-latest'
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -156,6 +158,9 @@ jobs:
   docker:
     name: docker image
     runs-on: ubuntu-latest
+    # Needs Docker with buildx and the GitHub Actions cache, which the local
+    # Gitea runner (Podman) does not offer.
+    if: github.server_url == 'https://github.com'
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

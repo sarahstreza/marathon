@@ -1,0 +1,62 @@
+# Publishes the Android app as a release on every push to main, so that
+# Obtainium can follow this repository (docs/ANDROID.md "Releases and
+# Obtainium"). The same file runs on GitHub Actions and Gitea Actions, so
+# the GitHub repository and the Gitea one each get their own releases.
+name: Android release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  release:
+    name: signed release APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The build number is the commit count, which needs the history.
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      - uses: gradle/actions/setup-gradle@v6
+      # Unlike the CI job, a release without Marathon's key is useless: it
+      # could not update the build before it. So refuse to publish one.
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.MARATHON_SIGNING_KEYSTORE }}
+          PASSWORD: ${{ secrets.MARATHON_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::MARATHON_SIGNING_KEYSTORE and MARATHON_SIGNING_PASSWORD must be set as repository secrets to publish a release (docs/ANDROID.md, Signing)."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/marathon-signing.p12"
+          echo "MARATHON_SIGNING_STORE_FILE=$RUNNER_TEMP/marathon-signing.p12" >> "$GITHUB_ENV"
+          echo "MARATHON_SIGNING_STORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+      - name: Build number
+        run: echo "MARATHON_BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: android
+        run: ./gradlew :app:assembleRelease
+      - name: Check the APK's signature
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | tee /tmp/certs
+          grep -q 'CN=Marathon' /tmp/certs
+      - name: Publish release
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+        run: |
+          scripts/publish-android-release.sh \
+            android/app/build/outputs/apk/release/app-release.apk \
+            "$MARATHON_BUILD_NUMBER" "$GITHUB_SHA"
