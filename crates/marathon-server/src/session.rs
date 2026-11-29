@@ -773,7 +773,15 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        let alive = || Path::new(&format!("/proc/{pid}")).exists();
+        // `kill -0` sends no signal, only reports whether the process
+        // exists; unlike /proc, it works on macOS too.
+        let alive = || {
+            std::process::Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
         assert!(alive());
         assert!(!registry.has_room(), "its slot is taken");
 

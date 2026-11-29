@@ -27,6 +27,9 @@ if ((signingStoreFile == null) != (signingPassword == null)) {
     )
 }
 
+val buildNumber = providers.environmentVariable("MARATHON_BUILD_NUMBER")
+    .orNull?.toIntOrNull()?.takeIf { it > 0 } ?: 1
+
 android {
     namespace = "marathon.android"
     compileSdk = 37
@@ -35,8 +38,11 @@ android {
         applicationId = "tv.marathon.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI sets MARATHON_BUILD_NUMBER (the commit count on main), so each
+        // build is newer than the last, which is what Android and Obtainium
+        // compare. Local builds are build 1.
+        versionCode = buildNumber
+        versionName = "0.1.$buildNumber"
     }
 
     // With a Marathon key configured, debug builds are signed with it, so
@@ -51,6 +57,12 @@ android {
             keyPassword = signing("keyPassword", "KEY_PASSWORD") ?: signingPassword
         }
         buildTypes.getByName("debug").signingConfig = marathon
+        buildTypes.getByName("release").signingConfig = marathon
+    } else {
+        // No Marathon key: a release build still installs (for trying it
+        // out), but with the machine's debug key, so it cannot update a
+        // build signed with the real one. CI refuses to publish such an APK.
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("debug")
     }
 
     buildFeatures {

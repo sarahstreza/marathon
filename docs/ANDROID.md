@@ -521,6 +521,39 @@ it that way should the trigger change (never move this job to
 should print `CN=Marathon`. The first install signed with this key still
 needs the old app uninstalled; after that, builds install over each other.
 
+## Releases and Obtainium
+
+Every push to `main` (so every merged pull request) runs
+`.github/workflows/release.yml`, which publishes a release named `v0.1.<n>`,
+where `<n>` is the number of commits on `main`. That is also the APK's
+`versionCode`, so each build is newer than the last. The release holds:
+
+- `Marathon-0.1.<n>.apk`, the signed Android app (the only `.apk`, so
+  Obtainium needs no filter);
+- `marathond-0.1.<n>-x86_64-linux.tar.gz`, the server;
+- on GitHub only, the player's `.flatpak` and `.AppImage` (see
+  PACKAGING.md), and the server's container image, pushed to
+  `ghcr.io/sarahstreza/marathon` as `latest` and `0.1.<n>`;
+- `SHA256SUMS` for the files.
+
+The same workflow runs on GitHub Actions and on the Gitea instance, so each
+repository has its own releases, and either can be added to
+[Obtainium](https://obtainium.imranr.dev/) as an app source:
+
+- GitHub: `https://github.com/sarahstreza/marathon`
+- Gitea: `https://git.home.sarahstreza.com/sarahstreza/Marathon`
+
+Both need the `MARATHON_SIGNING_KEYSTORE` and `MARATHON_SIGNING_PASSWORD`
+secrets (see Signing); the release job fails rather than publish an APK
+signed with a throwaway key, because Android would refuse it as an update.
+Keep `main` identical on both remotes, since the build number is derived
+from its history.
+
+`ci.yml` runs on both too. Jobs that need macOS, Docker with buildx, or
+privileges (the Docker image, Flatpak, AppImage, Nix) run only on GitHub;
+the Gitea runner is a Linux container runner. If a release job fails, the
+release is not published, so a build that does not pass is never offered.
+
 The Rust `check` job also checks that `android/api/openapi.json` matches
 `marathond --print-openapi`, because it already has the Rust toolchain and libmpv.
 

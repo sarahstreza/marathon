@@ -1,0 +1,165 @@
+# Publishes a release for every push to main: the signed Android APK, the
+# Linux packages, the server binary, and (on GitHub) the server container
+# image. The release is v0.1.<commit count>, so merging a pull request makes
+# a new one. Obtainium follows these releases (docs/ANDROID.md "Releases and
+# Obtainium"). The same file runs on GitHub Actions and Gitea Actions, so
+# each repository gets its own releases; what each builds is limited by what
+# its runners can do (see the `github.server_url` conditions).
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: android apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The build number is the commit count, which needs the history.
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      # Not every runner image has the Android SDK (the local Gitea runner's
+      # doesn't), so set it up, with licences accepted, on all of them.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-37.0 build-tools;37.0.0
+      - uses: gradle/actions/setup-gradle@v6
+      # Unlike the CI job, a release without Marathon's key is useless: it
+      # could not update the build before it. So refuse to publish one.
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.MARATHON_SIGNING_KEYSTORE }}
+          PASSWORD: ${{ secrets.MARATHON_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::MARATHON_SIGNING_KEYSTORE and MARATHON_SIGNING_PASSWORD must be set as repository secrets to publish a release (docs/ANDROID.md, Signing)."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/marathon-signing.p12"
+          echo "MARATHON_SIGNING_STORE_FILE=$RUNNER_TEMP/marathon-signing.p12" >> "$GITHUB_ENV"
+          echo "MARATHON_SIGNING_STORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+      - name: Build number
+        run: echo "MARATHON_BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: android
+        run: ./gradlew :app:assembleRelease
+      - name: Check the APK's signature
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | tee /tmp/certs
+          grep -q 'CN=Marathon' /tmp/certs
+          mkdir -p dist
+          cp "$apk" "dist/Marathon-0.1.$MARATHON_BUILD_NUMBER.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  server:
+    name: marathond (linux x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p marathond
+      - name: Package
+        run: |
+          n=$(git rev-list --count HEAD)
+          dir=marathond-0.1.$n-x86_64-linux
+          mkdir -p "dist/$dir"
+          cp target/release/marathond README.md "dist/$dir/"
+          cp -r config "dist/$dir/config"
+          tar -C dist -czf "dist/$dir.tar.gz" "$dir"
+          rm -r "dist/$dir"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-server
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # The Flatpak and the AppImage, built (and the AppImage checked) by the
+  # same jobs that check packaging changes in pull requests. GitHub only.
+  packaging:
+    uses: ./.github/workflows/packaging.yml
+
+  # The server's container image, to GitHub's registry. GitHub only: it
+  # needs Docker.
+  container:
+    name: container image
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: meta
+        run: |
+          echo "n=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:0.1.${{ steps.meta.outputs.n }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish:
+    name: publish release
+    needs: [android, server, packaging, container]
+    # The container job is skipped off GitHub, and the packaging jobs inside
+    # `packaging` are too; anything else not succeeding stops the release.
+    if: >-
+      !cancelled() &&
+      needs.android.result == 'success' &&
+      needs.server.result == 'success' &&
+      contains(fromJSON('["success","skipped"]'), needs.packaging.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.container.result)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          # release-* from the jobs above; the packaging jobs' marathon-*.
+          pattern: '{release-*,marathon-flatpak,marathon-appimage}'
+      - name: Publish
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+        run: |
+          n=$(git rev-list --count HEAD)
+          files=()
+          for f in artifacts/release-*/*; do files+=("$f"); done
+          for f in artifacts/marathon-flatpak/*.flatpak; do
+            [ -e "$f" ] && files+=("$f#Marathon-0.1.$n.flatpak")
+          done
+          for f in artifacts/marathon-appimage/*.AppImage; do
+            [ -e "$f" ] && files+=("$f#Marathon-0.1.$n-x86_64.AppImage")
+          done
+          scripts/publish-release.sh "$n" "$GITHUB_SHA" "${files[@]}"

@@ -21,13 +21,8 @@ jobs:
       - run: cargo fmt --all --check
 
   check:
-    name: build, clippy, test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # macos-latest is Apple Silicon.
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: build, clippy, test (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -37,18 +32,45 @@ jobs:
       # marathon-mpv links the system libmpv, found with pkg-config; gilrs
       # (gamepads, in marathon-desktop) needs libudev on Linux; the
       # optional HDMI-CEC input (M7) needs libcec, whose pkg-config file
-      # requires p8-platform's (not pulled in without recommends).
-      - name: Install libmpv, libudev, and libcec (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmpv-dev libudev-dev libcec-dev libp8-platform-dev
-      - name: Install libmpv and libcec (macOS)
-        if: runner.os == 'macOS'
-        run: brew install mpv libcec pkgconf
+      # requires p8-platform's (not pulled in without recommends). ffmpeg is
+      # for the M13 transcoding tests, which skip themselves without it.
+      - name: Install libmpv, libudev, libcec, and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmpv-dev libudev-dev libcec-dev libp8-platform-dev ffmpeg
       - run: cargo build --workspace --all-targets --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       # The default build leaves HDMI-CEC out; check the desktop app with
       # it too (M7). Its tests need no CEC hardware.
+      - name: With the input-cec feature
+        run: |
+          features=marathon-desktop/input-cec,marathon-input-cec/libcec
+          cargo clippy -p marathon-desktop -p marathon-input-cec --all-targets --locked --features $features -- -D warnings
+          cargo test -p marathon-desktop -p marathon-input-cec --locked --features $features
+
+  # The same on macOS (Apple Silicon). GitHub only: the local Gitea runner
+  # is a Linux container runner. (Not a matrix with the job above: Gitea
+  # cannot expand a matrix that depends on the forge.)
+  check-macos:
+    name: build, clippy, test (macos-latest)
+    if: github.server_url == 'https://github.com'
+    # Gitea looks for a runner with the label before it evaluates `if`, and
+    # would wait forever for a macOS one; give it a label it has, to skip.
+    runs-on: ${{ github.server_url == 'https://github.com' && 'macos-latest' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # libarchive is keg-only, but mpv.pc requires it, so pkg-config
+      # needs to be pointed at it.
+      - name: Install libmpv and libcec
+        run: |
+          brew install mpv libcec pkgconf
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - run: cargo build --workspace --all-targets --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
       - name: With the input-cec feature
         run: |
           features=marathon-desktop/input-cec,marathon-input-cec/libcec
@@ -77,10 +99,11 @@ jobs:
       # not necessarily the platform and build-tools this project targets;
       # install them explicitly rather than rely on the image's contents or
       # on the Android Gradle plugin downloading them mid-build.
-      - name: Install Android SDK packages
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      # Not every runner image has the Android SDK (the local Gitea runner's
+      # doesn't), so set it up, with licences accepted, on all of them.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-37.0 build-tools;37.0.0
       - uses: gradle/actions/setup-gradle@v6
       # Sign with Marathon's key, so each build's APK installs over the last
       # (docs/ANDROID.md "Signing"). Only for pushes to this repository and
@@ -156,6 +179,9 @@ jobs:
   docker:
     name: docker image
     runs-on: ubuntu-latest
+    # Needs Docker with buildx and the GitHub Actions cache, which the local
+    # Gitea runner (Podman) does not offer.
+    if: github.server_url == 'https://github.com'
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

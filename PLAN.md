@@ -432,6 +432,10 @@ Idle → Tuning(channel) → Playing(channel, item) ─ended→ Advancing → Pl
   minimal.
 - Show the channel banner the instant a switch begins, before the video loads,
   so switching feels immediate even when the stream takes a moment to open.
+- Channel up/down can wait for the viewer to stop flipping (`flip_delay`; the
+  desktop uses 350 ms): each press moves the banner at once while the old
+  channel keeps playing, and only the channel landed on is tuned. Any other
+  action tunes it first; choosing a channel, Back, standby, and quit drop it.
 
 ### Input and control
 

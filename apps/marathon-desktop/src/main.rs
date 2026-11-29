@@ -72,6 +72,11 @@ use crate::overlay::{Overlay, OverlayMsg};
 use crate::platform::{Hooks, InputFeeds, Options, Platform};
 use crate::player::MpvPlayer;
 
+/// How long channel up/down waits for another press before tuning
+/// ([`TunerConfig::flip_delay`]): longer than the gap between quick
+/// presses, short enough that a single press still feels immediate.
+const FLIP_DELAY: std::time::Duration = std::time::Duration::from_millis(350);
+
 /// Watches Marathon channels.
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -259,6 +264,10 @@ fn main() -> anyhow::Result<()> {
         SystemClock,
         TunerConfig {
             client_id: Some(client_id),
+            // Flipping through channels moves the banner at once and
+            // tunes only where the viewer stops, instead of loading every
+            // channel on the way.
+            flip_delay: FLIP_DELAY,
             ..TunerConfig::default()
         },
     )

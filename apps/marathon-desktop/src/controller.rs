@@ -7,7 +7,9 @@
 //! (which block) never stall the render thread. It waits on one channel
 //! for [`Msg`]s: the start signal, actions from the bus, and wakeups from
 //! mpv's event callback. Between messages it wakes for the tuner's
-//! periodic progress reports.
+//! deadlines: periodic progress reports, and tuning a channel the viewer
+//! flipped to once they stop flipping. Flipping itself makes no API calls,
+//! so presses are handled (and the banner moves) as fast as they come.
 //!
 //! It also feeds the overlay: the tuner's cues and error events, and the
 //! playback position, duration, and pause state that mpv reports, so the
