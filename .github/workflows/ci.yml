@@ -25,11 +25,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest is Apple Silicon.
-        os: [ubuntu-latest, macos-latest]
+        # macos-latest is Apple Silicon. The local Gitea runner is Linux
+        # only, so macOS builds are GitHub's.
+        os: ${{ fromJSON(github.server_url == 'https://github.com' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
-    # The local Gitea runner is Linux only: macOS builds are GitHub's.
-    if: github.server_url == 'https://github.com' || matrix.os == 'ubuntu-latest'
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
