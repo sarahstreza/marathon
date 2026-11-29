@@ -53,7 +53,9 @@ jobs:
   check-macos:
     name: build, clippy, test (macos-latest)
     if: github.server_url == 'https://github.com'
-    runs-on: macos-latest
+    # Gitea looks for a runner with the label before it evaluates `if`, and
+    # would wait forever for a macOS one; give it a label it has, to skip.
+    runs-on: ${{ github.server_url == 'https://github.com' && 'macos-latest' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
