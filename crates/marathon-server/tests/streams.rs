@@ -31,6 +31,11 @@ fn have(program: &str) -> bool {
 }
 
 fn write_clip(env: &TestEnv) {
+    // The tests skip without ffmpeg (see `transcoding_app`), so the clip
+    // is not needed either.
+    if !have("ffmpeg") {
+        return;
+    }
     let status = Command::new("ffmpeg")
         .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
         .arg("testsrc2=s=160x90:r=10:d=7")
