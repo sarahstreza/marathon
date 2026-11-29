@@ -546,8 +546,10 @@ repository has its own releases, and either can be added to
 Both need the `MARATHON_SIGNING_KEYSTORE` and `MARATHON_SIGNING_PASSWORD`
 secrets (see Signing); the release job fails rather than publish an APK
 signed with a throwaway key, because Android would refuse it as an update.
-Keep `main` identical on both remotes, since the build number is derived
-from its history.
+The build number is the commit count of the forge's own `main`, so the two
+forges' numbers can differ, but each only ever goes up. Releases run one at a
+time, and GitHub's "latest" is set to the highest build number, which is what
+Obtainium follows.
 
 `ci.yml` runs on both too. Jobs that need macOS, Docker with buildx, or
 privileges (the Docker image, Flatpak, AppImage, Nix) run only on GitHub;

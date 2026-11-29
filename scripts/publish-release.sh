@@ -40,9 +40,15 @@ if [ "$GITHUB_SERVER_URL" = "https://github.com" ]; then
   export GH_TOKEN=$RELEASE_TOKEN
   if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
     gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$sha" \
-      --title "Marathon $tag" --notes "$notes" --latest
+      --title "Marathon $tag" --notes "$notes" --latest=false
   fi
   gh release upload "$tag" "$stage"/* --clobber --repo "$GITHUB_REPOSITORY"
+  # "Latest" is what Obtainium follows, and GitHub would give it to whichever
+  # release was created last. Builds can finish out of order, so name the
+  # highest build number explicitly.
+  newest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' |
+    sed -n 's/^v0\.1\.\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
+  gh release edit "v0.1.$newest" --latest --repo "$GITHUB_REPOSITORY"
   exit 0
 fi
 

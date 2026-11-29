@@ -12,6 +12,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# One release at a time, in the order the pushes came, so a newer build is
+# never overtaken by an older one (a queued run is replaced by a newer one).
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   android:
     name: android apk
