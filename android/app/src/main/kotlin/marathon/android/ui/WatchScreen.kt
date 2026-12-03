@@ -20,7 +20,7 @@ import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.mandatorySystemGestures
@@ -248,15 +248,20 @@ private fun ControlStrip(
     onSettings: () -> Unit,
     modifier: Modifier,
 ) {
-    Row(
+    // Wraps onto more rows when the window is too narrow for one (split
+    // screen, small squarish screens), rather than squeezing the last
+    // buttons until their labels break a letter per line.
+    FlowRow(
         modifier
             .padding(16.dp)
             .background(Color(0xC014161A), RoundedCornerShape(12.dp))
             .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
         @Composable
-        fun button(label: String, onClick: () -> Unit) = TextButton(onClick = onClick) { Text(label, color = Color.White) }
+        fun button(label: String, onClick: () -> Unit) = TextButton(onClick = onClick) {
+            Text(label, color = Color.White, maxLines = 1, softWrap = false)
+        }
         button("Guide") { send(Action.ToggleGuide) }
         button("⏮") { send(Action.PreviousItem) }
         button("⏯") { send(Action.TogglePause) }
