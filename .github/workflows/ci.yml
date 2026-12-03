@@ -88,6 +88,9 @@ jobs:
         working-directory: android
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The build number is the commit count, which needs the history.
+          fetch-depth: 0
       - name: Tuner scenarios match the Rust tests
         working-directory: .
         run: scripts/check-tuner-parity.sh
@@ -126,6 +129,12 @@ jobs:
             echo "MARATHON_SIGNING_STORE_FILE=$RUNNER_TEMP/marathon-signing.p12" >> "$GITHUB_ENV"
             echo "MARATHON_SIGNING_STORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
           fi
+      # Number the APK like a release (the commit count), so it can be
+      # installed over the latest release to try a pull request out: Android
+      # refuses a lower version code. A pull request's merge commit counts
+      # above main's.
+      - name: Build number
+        run: echo "MARATHON_BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - run: ./gradlew check :app:assembleDebug
       - uses: actions/upload-artifact@v7
         with:

@@ -181,6 +181,9 @@ while it is in front.
 The Watch screen is landscape (`sensorLandscape`, so either way up); Setup
 follows the device, since typing a URL is easier in portrait. Android 16+
 ignores orientation requests on large screens, which is fine there.
+In split screen or a free-form window the Watch screen drops the landscape
+lock, so the window can be any shape the user drags it to; picture-in-picture
+keeps it.
 
 - **Setup screen:** server URL and optional token, stored in private
   `SharedPreferences`, with a Test button that calls `/health`. It shows on first launch, or when the
@@ -468,9 +471,15 @@ A job named `android` in `.github/workflows/ci.yml` runs on ubuntu-latest:
 1. `scripts/check-tuner-parity.sh`.
 2. Temurin 25 and `gradle/actions/setup-gradle`.
 3. Decodes the signing key, if the repository has one (see "Signing").
-4. `./gradlew check :app:assembleDebug`, which covers `:core` tests, `:api`
+4. Sets the build number to the commit count, as a release does.
+5. `./gradlew check :app:assembleDebug`, which covers `:core` tests, `:api`
    generation, and app unit tests and lint.
-5. Uploads `app-debug.apk` as a build artifact.
+6. Uploads `app-debug.apk` as a build artifact (`marathon-debug-apk`).
+
+To try a pull request on a phone, download that artifact from its CI run
+and install it over the release. It is signed with Marathon's key (for
+branches of this repository, not forks), and its build number is above the
+latest release's, since a pull request's merge commit counts past main's.
 
 ## Signing
 
