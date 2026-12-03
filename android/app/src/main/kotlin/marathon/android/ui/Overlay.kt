@@ -5,7 +5,10 @@
 //
 // Text is sized against the screen's height, so it reads the same from
 // across a room on a TV and at arm's length on a phone (the desktop lays
-// out on a 540-point-tall screen for the same reason).
+// out on a 540-point-tall screen for the same reason). Windows narrower
+// than 16:9 (split screen, squarish handheld screens) size against the
+// width instead, as a 960x540 screen would be letterboxed into them, so
+// the banner keeps its proportions instead of crowding and wrapping.
 package marathon.android.ui
 
 import androidx.compose.foundation.background
@@ -98,8 +101,9 @@ fun OverlayLayer(
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // One "point" per 1/540 of the screen height, as on desktop.
-        val pt = maxHeight / 540f
+        // One "point" per 1/540 of the screen height, as on desktop, but no
+        // more than 1/960 of its width (see the top of this file).
+        val pt = minOf(maxHeight / 540f, maxWidth / 960f)
         key(seekTarget) { Banner(frame, player, pt, scrubBar, bottomInset) }
         Guide(frame, pt)
         Toast(frame, pt)
