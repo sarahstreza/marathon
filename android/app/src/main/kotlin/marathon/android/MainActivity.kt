@@ -60,6 +60,9 @@ class MainActivity : ComponentActivity() {
     private var pendingDigits by mutableStateOf("")
     private var inPip by mutableStateOf(false)
 
+    /** Sharing the screen (split screen, a free-form window), or in picture-in-picture. */
+    private var inMultiWindow by mutableStateOf(false)
+
     private val pip by lazy { Pip(this) { session?.send(it, "pip") } }
 
     /** The sleep timer paused playback, so the screen may turn off until it resumes. */
@@ -97,6 +100,8 @@ class MainActivity : ComponentActivity() {
         goFullscreen()
         keepScreenOn(true)
         pip.register()
+        inMultiWindow = isInMultiWindowMode
+        addOnMultiWindowModeChangedListener { inMultiWindow = it.isInMultiWindowMode }
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -149,12 +154,23 @@ class MainActivity : ComponentActivity() {
                         // sensor. Setup (a form with a keyboard) follows
                         // the device. Android 16+ ignores this on large
                         // screens (tablets, foldables), where any shape works.
-                        DisposableEffect(Unit) {
-                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            onDispose {
-                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                                pip.update(watching = false, paused = false, aspect = null)
+                        // Not in split screen or a free-form window, though:
+                        // there the window's shape is the user's choice, and
+                        // a landscape lock makes the system restrict how far
+                        // the divider can go (or letterbox the app). In
+                        // picture-in-picture it stays, so expanding back to
+                        // full screen doesn't rotate first.
+                        val lockLandscape = !inMultiWindow || inPip
+                        DisposableEffect(lockLandscape) {
+                            requestedOrientation = if (lockLandscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                             }
+                            onDispose { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+                        }
+                        DisposableEffect(Unit) {
+                            onDispose { pip.update(watching = false, paused = false, aspect = null) }
                         }
                         val paused by s.player.paused.collectAsState()
                         val aspect by s.player.videoAspect.collectAsState()

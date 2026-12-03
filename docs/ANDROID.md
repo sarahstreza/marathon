@@ -181,6 +181,9 @@ while it is in front.
 The Watch screen is landscape (`sensorLandscape`, so either way up); Setup
 follows the device, since typing a URL is easier in portrait. Android 16+
 ignores orientation requests on large screens, which is fine there.
+In split screen or a free-form window the Watch screen drops the landscape
+lock, so the window can be any shape the user drags it to; picture-in-picture
+keeps it.
 
 - **Setup screen:** server URL and optional token, stored in private
   `SharedPreferences`, with a Test button that calls `/health`. It shows on first launch, or when the
