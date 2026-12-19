@@ -1,7 +1,8 @@
 # Packaging
 
-How to build Marathon's Linux packages. The player (`marathon-desktop`)
-has a Flatpak, an AppImage, and a Nix package. The server (`marathond`) has
+How to build Marathon's packages. The player (`marathon-desktop`) has a
+Flatpak, an AppImage, and a Nix package on Linux, and a portable zip on
+Windows. The server (`marathond`) has
 a Nix package and a NixOS module, as well as the container image described
 in the README ("Running the server in a container").
 
@@ -9,6 +10,7 @@ in the README ("Running the server in a container").
 |---|---|---|
 | Flatpak | `packaging/flatpak/` | no (see below) |
 | AppImage | `packaging/appimage/` | no (see below) |
+| Windows zip | `packaging/windows/` | no |
 | Nix | `nix build .#marathon-desktop` | `nix build .#marathond`, NixOS module |
 | Container | | `Dockerfile` |
 
@@ -313,3 +315,37 @@ only `/var/lib/marathon`, and can read world-readable media. If the video
 library is readable only by a group, add it with
 `services.marathond.supplementaryGroups = [ "media" ];`. With `settings`,
 `openFirewall = true` opens the port from `server.bind`.
+
+## Windows
+
+A portable zip: `marathon-desktop.exe`, `libmpv-2.dll`, the example server
+config, and `README-Windows.txt`. It needs Windows 10 or newer (64-bit) and
+nothing else. It is not code-signed, so SmartScreen warns on first run
+("More info", "Run anyway"). Every release carries one, named
+`Marathon-0.1.N-x86_64-windows.zip`.
+
+To build it, in PowerShell with Rust (MSVC target) and Visual Studio's C++
+build tools installed:
+
+```powershell
+scripts\windows\fetch-mpv.ps1                 # libmpv into target\mpv, makes mpv.lib
+$env:MARATHON_MPV_DIR = "$PWD\target\mpv"
+packaging\windows\build.ps1                   # dist\Marathon-<version>-x86_64-windows.zip
+```
+
+libmpv comes from [shinchiro's mpv-winbuild](https://github.com/shinchiro/mpv-winbuild-cmake):
+one DLL with ffmpeg and the other libraries built in. The script pins a
+release and checks its SHA-256; to update, change both in
+`scripts/windows/fetch-mpv.ps1`. The package carries only a MinGW import
+library, so the script makes `mpv.lib` for MSVC from the DLL's exports.
+
+The release build is a GUI program: double-clicking opens no console.
+Started from a terminal it logs there; otherwise it logs to
+`%LOCALAPPDATA%\marathon\marathon-desktop.log`
+(`apps/marathon-desktop/src/logging.rs`). The icon and version info are
+embedded by `apps/marathon-desktop/build.rs`. HDMI-CEC is not built.
+Embedded transcoding needs ffmpeg and ffprobe on `PATH`.
+
+CI (`.github/workflows/ci.yml`, `check-windows`) builds, lints, and tests
+the workspace on a Windows runner; the release workflow builds the zip.
+Both are GitHub-only, since the Gitea runner is Linux.
