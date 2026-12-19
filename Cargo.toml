@@ -71,6 +71,8 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 utoipa = "6.0.0"
 uuid = { version = "1.29.2", features = ["v4", "v7"] }
 winit = "0.30.13"
+# Windows: attaching to the parent's console (marathon-desktop's logging).
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Console"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
