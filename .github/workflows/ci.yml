@@ -77,6 +77,26 @@ jobs:
           cargo clippy -p marathon-desktop -p marathon-input-cec --all-targets --locked --features $features -- -D warnings
           cargo test -p marathon-desktop -p marathon-input-cec --locked --features $features
 
+  # The same on Windows (x86_64, MSVC). GitHub only, like the macOS job.
+  # HDMI-CEC is left out: libcec is not built for Windows here.
+  check-windows:
+    name: build, clippy, test (windows-latest)
+    if: github.server_url == 'https://github.com'
+    runs-on: ${{ github.server_url == 'https://github.com' && 'windows-latest' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # Downloads libmpv, makes mpv.lib, and puts MARATHON_MPV_DIR and the
+      # DLL's directory in the environment for the later steps.
+      - name: Install libmpv
+        run: scripts/windows/fetch-mpv.ps1
+      - run: cargo build --workspace --all-targets --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked --no-fail-fast
+
   # The Android client (M10, docs/ANDROID.md). Its OpenAPI snapshot and the
   # Action/Event JSON fixtures are checked against the Rust side by
   # `cargo test` in the check job above; this job builds and tests the app.
