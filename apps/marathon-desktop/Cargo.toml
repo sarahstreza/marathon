@@ -34,6 +34,10 @@ winit.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
+[target.'cfg(windows)'.build-dependencies]
+# Embeds the icon and version info (build.rs).
+winresource = "0.1.34"
+
 [dev-dependencies]
 # The remote-control tests post actions and restart a server on a fixed
 # port.
