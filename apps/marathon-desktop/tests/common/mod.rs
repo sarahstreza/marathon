@@ -69,12 +69,12 @@ pub fn config_toml(dir: &Path, token: Option<&str>) -> String {
         r#"
 [server]
 bind = "127.0.0.1:0"
-data_dir = "{data}"
+data_dir = {data:?}
 {token}
 [[source]]
 id = "lib"
 kind = "filesystem"
-root = "{lib}"
+root = {lib:?}
 
 [[channel]]
 id = "show"
@@ -90,8 +90,10 @@ name = "Other"
 items = [{{ source = "lib", path = "Other" }}]
 rule = {{ kind = "ordered" }}
 "#,
-        data = dir.join("data").display(),
-        lib = dir.join("lib").display(),
+        // Debug-formatted, so backslashes in Windows paths are escaped as
+        // TOML needs.
+        data = dir.join("data").display().to_string(),
+        lib = dir.join("lib").display().to_string(),
     )
 }
 
