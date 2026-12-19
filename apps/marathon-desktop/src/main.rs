@@ -36,9 +36,15 @@
 //! player. Logging is controlled with `RUST_LOG` (default `info`;
 //! `RUST_LOG=info,mpv=debug` shows mpv's own log).
 
+// Release builds on Windows are GUI programs, so a double-click opens no
+// console window; `logging` finds the logs a home (debug builds keep the
+// console, for `cargo run`).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(feature = "input-cec")]
 mod cec;
 mod controller;
+mod logging;
 mod overlay;
 mod platform;
 mod player;
@@ -46,6 +52,7 @@ mod renderer;
 mod surface;
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
 
@@ -65,7 +72,6 @@ use marathon_client::tuner::{SystemClock, Tuner, TunerConfig};
 use marathon_mpv::Mpv;
 use marathon_server::config::Config;
 use marathon_server::embedded::EmbeddedServer;
-use tracing_subscriber::EnvFilter;
 
 use crate::controller::{Exit, Msg, Route, WindowCommand};
 use crate::overlay::{Overlay, OverlayMsg};
@@ -166,10 +172,20 @@ impl Hooks for App {
     }
 }
 
-fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
+fn main() -> ExitCode {
+    logging::init();
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            // Through the logger, not by returning the error: without a
+            // console (Windows) stderr goes nowhere, but the log file works.
+            tracing::error!("{err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> anyhow::Result<()> {
     let args = Args::parse_from(std::env::args_os()).unwrap_or_else(|err| err.exit());
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
