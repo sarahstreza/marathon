@@ -1,5 +1,5 @@
-# Builds the Linux packages (docs/PACKAGING.md): the Flatpak, the AppImage,
-# and the Nix packages. Slower than CI (the Flatpak compiles libmpv, the
+# Builds the packages (docs/PACKAGING.md): the Flatpak, the AppImage, and the
+# Nix packages on Linux, and the Windows zip. Slower than CI (the Flatpak compiles libmpv, the
 # AppImage and Nix builds compile the workspace with fat LTO or from
 # scratch), so it runs only when packaging could have changed, in releases,
 # and by hand. GitHub only: the local Gitea runner (Podman, no privileges)
@@ -16,6 +16,7 @@ on:
       - flake.lock
       - nix/**
       - packaging/**
+      - scripts/windows/**
       - .github/workflows/packaging.yml
   workflow_dispatch:
 
@@ -79,6 +80,39 @@ jobs:
           if-no-files-found: error
           # The outputs are under .build/, which upload-artifact counts as hidden.
           include-hidden-files: true
+
+  # The portable zip: marathon-desktop.exe with libmpv-2.dll. Checked by
+  # unpacking it elsewhere and starting the program, which fails if the DLL
+  # or anything else it needs is missing.
+  windows:
+    name: windows zip
+    runs-on: windows-latest
+    if: github.server_url == 'https://github.com'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The version in the zip's name is the commit count.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install libmpv
+        run: scripts/windows/fetch-mpv.ps1
+      - name: Build the zip
+        run: packaging/windows/build.ps1
+      - name: Runs from an unpacked copy
+        run: |
+          Expand-Archive dist\Marathon-*-x86_64-windows.zip -DestinationPath $env:RUNNER_TEMP\unpacked
+          $exe = Get-ChildItem $env:RUNNER_TEMP\unpacked -Recurse -Filter marathon-desktop.exe | Select-Object -First 1
+          $out = Join-Path $env:RUNNER_TEMP 'version.txt'
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '--version' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $out
+          Get-Content $out
+          if ($p.ExitCode -ne 0) { throw "marathon-desktop --version exited with $($p.ExitCode)" }
+          if (-not (Select-String -Path $out -Pattern 'marathon-desktop')) { throw 'no version printed' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: marathon-windows
+          path: dist/*.zip
+          if-no-files-found: error
 
   nix:
     name: nix

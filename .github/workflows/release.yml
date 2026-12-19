@@ -1,6 +1,6 @@
 # Publishes a release for every push to main: the signed Android APK, the
-# Linux packages, the server binary, and (on GitHub) the server container
-# image. The release is v0.1.<commit count>, so merging a pull request makes
+# Linux packages, the Windows zip, the server binary, and (on GitHub) the
+# server container image. The release is v0.1.<commit count>, so merging a pull request makes
 # a new one. Obtainium follows these releases (docs/ANDROID.md "Releases and
 # Obtainium"). The same file runs on GitHub Actions and Gitea Actions, so
 # each repository gets its own releases; what each builds is limited by what
@@ -94,8 +94,9 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  # The Flatpak and the AppImage, built (and the AppImage checked) by the
-  # same jobs that check packaging changes in pull requests. GitHub only.
+  # The Flatpak, the AppImage, and the Windows zip, built (and the AppImage
+  # and zip checked) by the same jobs that check packaging changes in pull
+  # requests. GitHub only.
   packaging:
     uses: ./.github/workflows/packaging.yml
 
@@ -154,7 +155,7 @@ jobs:
         with:
           path: artifacts
           # release-* from the jobs above; the packaging jobs' marathon-*.
-          pattern: '{release-*,marathon-flatpak,marathon-appimage}'
+          pattern: '{release-*,marathon-flatpak,marathon-appimage,marathon-windows}'
       - name: Publish
         env:
           RELEASE_TOKEN: ${{ github.token }}
@@ -167,5 +168,8 @@ jobs:
           done
           for f in artifacts/marathon-appimage/*.AppImage; do
             [ -e "$f" ] && files+=("$f#Marathon-0.1.$n-x86_64.AppImage")
+          done
+          for f in artifacts/marathon-windows/*.zip; do
+            [ -e "$f" ] && files+=("$f#Marathon-0.1.$n-x86_64-windows.zip")
           done
           scripts/publish-release.sh "$n" "$GITHUB_SHA" "${files[@]}"
