@@ -24,7 +24,7 @@ shift 2
 : "${GITHUB_SERVER_URL:?}" "${GITHUB_REPOSITORY:?}" "${RELEASE_TOKEN:?}"
 
 tag="v0.1.$build"
-notes="Build $build of $sha: the Android app (signed with Marathon's key, so it installs over the previous build), plus whichever of the Linux packages and the server this forge builds."
+notes="Build $build of $sha: the Android app (signed with Marathon's key, so it installs over the previous build), plus whichever of the Linux packages, the Windows zip, and the server this forge builds."
 
 # Stage every asset under its final name, with checksums.
 stage=$(mktemp -d)
