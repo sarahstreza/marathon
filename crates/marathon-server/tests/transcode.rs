@@ -32,8 +32,12 @@ fn have(program: &str) -> bool {
     ok
 }
 
-/// Replaces the fake video at `CLIP` with a real `seconds`-long clip.
+/// Replaces the fake video at `CLIP` with a real `seconds`-long clip. Does
+/// nothing without ffmpeg; `transcoding_app` then skips the test.
 fn write_clip(env: &TestEnv, seconds: u32) {
+    if !have("ffmpeg") {
+        return;
+    }
     let status = Command::new("ffmpeg")
         .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
         .arg(format!("testsrc2=s=160x90:r=10:d={seconds}"))

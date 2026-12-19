@@ -312,6 +312,8 @@ mod tests {
         let media = media(None, vec![track(true)]);
         let device = Path::new("/dev/dri/renderD128");
         let args = hls(&job(&input, &media, caps(Encoder::X264, None), device), 0);
+        // The session directory is joined with the platform's separator.
+        let args = args.replace('\\', "/");
         assert_eq!(
             args,
             "-nostdin -hide_banner -loglevel error -nostats \
