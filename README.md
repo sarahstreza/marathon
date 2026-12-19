@@ -66,6 +66,20 @@ desktop app with `--no-default-features` to leave gamepads out):
 | Fedora (incl. a toolbox/distrobox on Silverblue, Bazzite, ...) | `sudo dnf install mpv-devel systemd-devel` |
 | Debian / Ubuntu | `sudo apt install libmpv-dev libudev-dev` |
 | macOS | `brew install mpv pkgconf` |
+| Windows 10+ | Rust's `x86_64-pc-windows-msvc` target with Visual Studio's C++ build tools, then `scripts\windows\fetch-mpv.ps1` (below) |
+
+On Windows there is no pkg-config. Run `scripts\windows\fetch-mpv.ps1` in
+PowerShell: it downloads a pinned libmpv build into `target\mpv`, makes the
+import library `mpv.lib`, and copies `libmpv-2.dll` next to the cargo
+outputs. Then point the build at it, and build as usual:
+
+```powershell
+$env:MARATHON_MPV_DIR = "$PWD\target\mpv"
+cargo build -p marathon-desktop
+```
+
+`libmpv-2.dll` must sit next to the executable (or on `PATH`) when running.
+HDMI-CEC is not built for Windows.
 
 HDMI-CEC support (the TV's remote) is optional and off by default. To build
 it, add libcec's development files (libcec 4 or newer: `libcec-devel` on
@@ -81,7 +95,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-CI runs these on Linux and macOS (`.github/workflows/ci.yml`), plus
+CI runs these on Linux, macOS, and Windows (`.github/workflows/ci.yml`), plus
 `scripts/check-seams.sh`, which checks that `winit`/`glutin`/`gilrs` stay
 inside `apps/marathon-desktop/src/platform/` and out of `marathon-client`.
 
@@ -246,7 +260,8 @@ the user's config directory (`~/.config` on Linux).
 
 The player can be built as a Flatpak (`packaging/flatpak/build.sh`), an
 AppImage (`packaging/appimage/build.sh`), or with Nix (`nix build
-.#marathon-desktop`); the server with Nix (`nix build .#marathond`, plus a
+.#marathon-desktop`), or on Windows as a portable zip
+(`packaging/windows/build.ps1`); the server with Nix (`nix build .#marathond`, plus a
 NixOS module) or as the container image above. See
 [`docs/PACKAGING.md`](docs/PACKAGING.md).
 
