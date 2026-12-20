@@ -1321,6 +1321,27 @@ replay on reconnect (`advance` is already idempotent). This turns §2's
 channels only. **M13 constraint:** one ffmpeg argument builder serves both HLS
 sessions and file jobs.
 
+### M15 — Windows
+
+Desktop client builds and runs on Windows 10+ (x86_64, MSVC) against a bundled
+libmpv, shipped as a portable zip. No rewrite: the same winit/glutin/egui
+code, plus a Windows way to link libmpv, console handling, and packaging.
+HDMI-CEC is not built for Windows.
+
+**Complete when:**
+- [auto] CI builds, lints, and tests the workspace on Windows (GitHub only).
+- [auto] CI builds the portable zip (`packaging/windows/build.ps1`) and starts
+  the unpacked `marathon-desktop.exe --version`, and every release carries it.
+- [manual] Every M3, M4, M5, and M6 manual criterion passes on Windows.
+- [manual] Hardware decode is active (`hwdec-current` is a D3D11/DXVA/NVDEC
+  decoder, not `no`).
+- [manual] HiDPI: video and overlay render at native resolution at 150% and
+  200% scaling.
+- [manual] Double-clicking the exe opens no console; with no reachable server
+  the reason is in `%LOCALAPPDATA%\marathon\marathon-desktop.log`. Started
+  from a terminal, logs and `--help` appear there.
+- [manual] The exe shows Marathon's icon; an Xbox controller drives the guide.
+
 ### After the MVP (not now)
 
 Example adapters over the M6 API, each a separate small program: a phone
@@ -1342,7 +1363,7 @@ Jellyfin's own stream metadata instead of running ffprobe.
 No video transcoding until M13 (M12's audio-only streams are the one exception). No multi-user or accounts (a single bearer token at most). No
 native SMB/NFS. No YouTube integration. No EPG with times. No phone remote UI
 (the action API exists; front-ends for it come later). No in-process plugin
-system. No Windows build (keep code portable, but do not test it yet).
+system. Windows support waits until M15 (keep code portable until then).
 
 ---
 

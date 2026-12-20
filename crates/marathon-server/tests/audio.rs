@@ -8,7 +8,7 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use axum::http::StatusCode;
@@ -50,7 +50,7 @@ fn write_clip(env: &TestEnv, rel: &str, seconds: u32) {
 /// A shell script that records each run in `<dir>/probes` and then runs
 /// the real ffprobe, for counting probes.
 #[cfg(unix)]
-fn counting_ffprobe(dir: &Path) -> PathBuf {
+fn counting_ffprobe(dir: &Path) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = dir.join("ffprobe-counting");
     let log = dir.join("probes");
