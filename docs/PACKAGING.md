@@ -87,6 +87,47 @@ HDMI-CEC (`--features input-cec`) is not in the Flatpak: it would need
 libcec and libp8-platform built in, and the adapter's serial device
 (`--device=all`).
 
+### Installing from the Flatpak repository
+
+Every release also adds its Flatpak to a repository on GitHub Pages, so
+Flatpak can install and update Marathon like any other remote:
+
+```sh
+flatpak remote-add --user --if-not-exists marathon \
+  https://sarahstreza.github.io/marathon/marathon.flatpakrepo
+flatpak install --user marathon io.github.sarahstreza.Marathon
+flatpak update                      # after each release
+```
+
+(`flatpak install --user https://sarahstreza.github.io/marathon/io.github.sarahstreza.Marathon.flatpakref`
+does both in one step.) The runtime comes from Flathub, which the `.flatpakref`
+points at.
+
+How it works: the `flatpak-repo` job in `release.yml` runs after a release
+is published. It imports the release's `.flatpak` into an OSTree repository
+(`scripts/publish-flatpak-repo.sh`) that it keeps on the `gh-pages` branch,
+then regenerates the summary and the `.flatpakrepo`/`.flatpakref` files. Only
+the newest five commits are kept (`FLATPAK_KEEP_COMMITS`), and the branch is
+rewritten as a single parentless commit each time, so its history doesn't
+accumulate pruned objects. Don't commit to `gh-pages` by hand.
+
+One-time setup in the GitHub repository:
+
+1. Generate a signing key for the repository (no passphrase) and store it as
+   the `MARATHON_FLATPAK_GPG_KEY` secret. The public half is embedded in the
+   `.flatpakrepo`, so clients verify every update:
+
+   ```sh
+   gpg --batch --passphrase '' --quick-gen-key 'Marathon Flatpak' ed25519 sign never
+   gpg --armor --export-secret-keys 'Marathon Flatpak' | gh secret set MARATHON_FLATPAK_GPG_KEY
+   ```
+
+   Keep a backup of the key: a new key means users must re-add the remote.
+   Without the secret the job still publishes, unsigned, and the remote has
+   to be added with `--no-gpg-verify` and the URL `.../marathon/repo`.
+2. After the first release has created the `gh-pages` branch, enable Pages:
+   Settings, Pages, "Deploy from a branch", `gh-pages`, `/ (root)`.
+
 ## AppImage
 
 ```sh

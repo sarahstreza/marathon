@@ -173,3 +173,53 @@ jobs:
             [ -e "$f" ] && files+=("$f#Marathon-0.1.$n-x86_64-windows.zip")
           done
           scripts/publish-release.sh "$n" "$GITHUB_SHA" "${files[@]}"
+
+  # The Flatpak repository on GitHub Pages (docs/PACKAGING.md "Installing
+  # from the Flatpak repository"), so `flatpak update` follows releases.
+  # Runs after the release is published, so the repository never offers a
+  # build the release doesn't have. GitHub only: Pages is.
+  flatpak-repo:
+    name: flatpak repository (gh-pages)
+    needs: [publish]
+    if: github.server_url == 'https://github.com' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: marathon-flatpak
+          path: bundle
+      - name: Install flatpak and ostree
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree gnupg
+      - name: Update the repository
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.MARATHON_FLATPAK_GPG_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          owner=${GITHUB_REPOSITORY%%/*}
+          name=${GITHUB_REPOSITORY#*/}
+          url="https://${owner,,}.github.io/$name"
+          remote="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          # The current site, so objects from earlier releases are kept
+          # (the first run starts empty).
+          git clone --quiet --depth=1 --branch gh-pages "$remote" site || mkdir site
+          scripts/publish-flatpak-repo.sh bundle/marathon.flatpak site "$url"
+          # One commit with no parent: the branch holds only the current
+          # site, so pruned commits don't pile up in its history. The shallow
+          # clone knows the old tip, so the push only sends new objects.
+          cd site
+          if [ -d .git ]; then
+            git checkout --quiet --orphan next
+          else
+            git init --quiet -b next
+            git remote add origin "$remote"
+          fi
+          git add -A
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet -m "Flatpak repository for $GITHUB_SHA"
+          git push --force origin next:gh-pages
