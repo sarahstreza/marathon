@@ -3,6 +3,8 @@
 // libmpv (MpvPlayer); tests use a mock.
 package marathon.core
 
+import marathon.api.models.TrackPreferences
+
 /** A sidecar subtitle to load alongside a video. */
 data class SubtitleTrack(
     /** Absolute URL of the subtitle file. */
@@ -31,6 +33,12 @@ data class LoadRequest(
      * none, so an audio-only player reports this one.
      */
     val durationMs: Long? = null,
+    /**
+     * Which audio and subtitle tracks to select once the file has loaded
+     * (the sidecar subtitles included): `Now.tracks`. Null or empty lists
+     * leave the player's choice alone.
+     */
+    val tracks: TrackPreferences? = null,
 )
 
 /** A player failure that is not about one particular file. */

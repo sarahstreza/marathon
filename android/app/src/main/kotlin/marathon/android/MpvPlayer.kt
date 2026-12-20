@@ -52,6 +52,7 @@ import android.view.Surface
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import marathon.api.models.TrackPreferences
 import marathon.core.AudioStream
 import marathon.core.Log
 import marathon.core.LoadRequest
@@ -60,6 +61,9 @@ import marathon.core.PlayerError
 import marathon.core.PlayerEvent
 import marathon.core.SubtitleTrack
 import marathon.core.SystemClock
+import marathon.core.TrackChoice
+import marathon.core.TrackInfo
+import marathon.core.chooseTrack
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -101,6 +105,9 @@ class MpvPlayer(
 
     /** Subtitles to add once the latest load has opened. */
     private var pendingSubtitles: List<SubtitleTrack> = emptyList()
+
+    /** Track preferences to apply once the latest load has opened. */
+    private var pendingTracks: TrackPreferences? = null
 
     /** The Tuner's latest load, for reopening it (seeks, mode switches, reconnects). */
     private var request: LoadRequest? = null
@@ -241,6 +248,7 @@ class MpvPlayer(
             loaded = false
             // Sidecar subtitles only go with video.
             pendingSubtitles = if (audioUrl != null) emptyList() else request.subtitles
+            pendingTracks = request.tracks
         }
         timePos = null
         duration = null
@@ -354,12 +362,14 @@ class MpvPlayer(
                 // until it processes the next command, and if that was a
                 // newer load, the path won't match.
                 val path = mpv.getPropertyString("path")
-                val subtitles = synchronized(lock) {
+                val (subtitles, tracks) = synchronized(lock) {
                     if (loaded || latestUrl == null || path != latestUrl) return
                     loaded = true
-                    pendingSubtitles.also { pendingSubtitles = emptyList() }
+                    pendingSubtitles.also { pendingSubtitles = emptyList() } to
+                        pendingTracks.also { pendingTracks = null }
                 }
                 addSubtitles(subtitles)
+                tracks?.let(::applyTrackPreferences)
                 onEvent(PlayerEvent.Started)
             }
         }
@@ -464,6 +474,42 @@ class MpvPlayer(
             }
         }
         return true
+    }
+
+    /**
+     * Selects the audio and subtitle tracks the server prefers. Runs after
+     * the sidecar subtitles are added, so they can be chosen (or passed
+     * over) like embedded ones. A list with no match leaves mpv's choice.
+     */
+    private fun applyTrackPreferences(prefs: TrackPreferences) {
+        val tracks = trackList()
+        for ((type, property, list) in listOf(
+            Triple("audio", "aid", prefs.audio.orEmpty()),
+            Triple("sub", "sid", prefs.subtitles.orEmpty()),
+        )) {
+            val value = when (val choice = chooseTrack(list, tracks.filter { it.first == type }.map { it.second })) {
+                is TrackChoice.Track -> choice.id.toString()
+                TrackChoice.Off -> "no"
+                null -> continue
+            }
+            try {
+                mpv.setPropertyString(property, value)
+                Log.debug("selected $property=$value by preference")
+            } catch (e: RuntimeException) {
+                Log.warn("cannot select $property=$value: ${e.message}")
+            }
+        }
+    }
+
+    /** The loaded file's tracks, each with its mpv type (`audio`, `video`, `sub`). */
+    private fun trackList(): List<Pair<String, TrackInfo>> {
+        val count = mpv.getPropertyString("track-list/count")?.toIntOrNull() ?: 0
+        return (0 until count).mapNotNull { i ->
+            fun get(field: String) = mpv.getPropertyString("track-list/$i/$field")?.takeIf { it.isNotEmpty() }
+            val type = get("type") ?: return@mapNotNull null
+            val id = get("id")?.toLongOrNull() ?: return@mapNotNull null
+            type to TrackInfo(id, get("lang"), get("title"))
+        }
     }
 
     private fun addSubtitles(subtitles: List<SubtitleTrack>) {

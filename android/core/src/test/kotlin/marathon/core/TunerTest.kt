@@ -18,6 +18,8 @@ import marathon.api.models.HistoryEntry
 import marathon.api.models.Item
 import marathon.api.models.NextItem
 import marathon.api.models.Now
+import marathon.api.models.TrackPreference
+import marathon.api.models.TrackPreferences
 import marathon.api.models.PreviousRequest
 import marathon.api.models.ProgressReport
 import marathon.api.models.Subtitle
@@ -85,6 +87,9 @@ private class FakeChannel(val id: String, val number: Int, var items: MutableLis
     /** Whether the server offers audio streams (`audio_url`, PLAN.md M12). */
     var audio = false
 
+    /** The track preferences the channel reports. */
+    var tracks: TrackPreferences? = null
+
     fun now(): Now {
         val item = items[current]
         val next = items[(current + 1) % items.size]
@@ -96,7 +101,8 @@ private class FakeChannel(val id: String, val number: Int, var items: MutableLis
             positionMs = positionMs,
             streamUrl = url(item.id),
             audioUrl = audioUrl(item.id).takeIf { audio },
-            next = NextItem(item = next, streamUrl = url(next.id), audioUrl = audioUrl(next.id).takeIf { audio }),
+            tracks = tracks,
+            next = NextItem(item = next, streamUrl = url(next.id), audioUrl = audioUrl(next.id).takeIf { audio }, tracks = tracks),
             resolutionPath = listOf(ChannelRef(id = id, name = "Channel $number")) + via,
             warnings = warnings,
         )
@@ -319,6 +325,19 @@ class TunerTest {
         assertTrue(entries.contains(Entry.NowCall("c1")))
         assertEquals(load("c1-1", 10 * MIN - 5_000), entries.last())
         assertEquals("c1-1", h.playingItem())
+    }
+
+    @Test
+    fun track_preferences_go_to_the_player_for_the_item_and_its_prefetch() {
+        val h = Harness(1, 3)
+        val tracks = TrackPreferences(
+            audio = listOf(TrackPreference(lang = "eng")),
+            subtitles = listOf(TrackPreference(off = true)),
+        )
+        h.server.channels[0].tracks = tracks
+        h.tuner.start(1)
+        val loads = h.take().filterIsInstance<Entry.Load>().map { it.request.tracks }
+        assertEquals(listOf<TrackPreferences?>(tracks), loads)
     }
 
     @Test

@@ -539,6 +539,7 @@ class Tuner<P : Player>(
                 positionMs = 0,
                 streamUrl = next.streamUrl,
                 audioUrl = next.audioUrl,
+                tracks = next.tracks,
                 next = null,
                 warnings = null,
             )
@@ -688,6 +689,7 @@ private fun loadRequest(now: Now, startMs: Long): LoadRequest = LoadRequest(
     subtitles = subtitleTracks(now.item),
     audioUrl = now.audioUrl,
     durationMs = now.item.durationMs,
+    tracks = now.tracks,
 )
 
 /** A one-line description of the current item, e.g. `Show · S03E14 · The Injury`. */
