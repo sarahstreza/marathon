@@ -11,16 +11,21 @@ pub fn mpv_options() -> Vec<(&'static str, &'static str)> {
         ("hwdec", "auto-safe"),
         // Stay alive with nothing loaded (between items, before tuning).
         ("idle", "yes"),
-        // Marathon is the UI: no on-screen controller, bundled scripts,
-        // or youtube-dl hook.
+        // Marathon is the UI: no on-screen controller or bundled scripts.
         ("load-scripts", "no"),
-        ("ytdl", "no"),
         ("osd-level", "0"),
         // Sidecar subtitles come from the server (PLAN.md §2); mpv cannot
         // find them next to an HTTP URL anyway.
         ("sub-auto", "no"),
         ("network-timeout", "15"),
     ]
+}
+
+/// Options that only exist in some mpv builds, set when present. `ytdl`
+/// (the youtube-dl hook) needs Lua, which the Flatpak runtime's mpv lacks;
+/// there it is already off.
+pub fn optional_mpv_options() -> Vec<(&'static str, &'static str)> {
+    vec![("ytdl", "no")]
 }
 
 /// Makes mpv send `headers` with every HTTP request (streams and
@@ -247,7 +252,11 @@ mod tests {
 
     #[test]
     fn options_are_accepted_by_mpv() {
-        Mpv::new(mpv_options().into_iter().filter(|(k, _)| *k != "vo")).unwrap();
+        Mpv::with_optional_options(
+            mpv_options().into_iter().filter(|(k, _)| *k != "vo"),
+            optional_mpv_options(),
+        )
+        .unwrap();
     }
 
     /// Drives a real (headless) mpv through the Player trait: a load at a

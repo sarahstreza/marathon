@@ -210,7 +210,9 @@ fn main() -> anyhow::Result<()> {
         .with_context(|| format!("cannot list channels from {server_url}"))?;
     tracing::info!(count = channels.len(), "connected");
 
-    let (mpv, events) = Mpv::new(player::mpv_options()).context("cannot start mpv")?;
+    let (mpv, events) =
+        Mpv::with_optional_options(player::mpv_options(), player::optional_mpv_options())
+            .context("cannot start mpv")?;
     player::set_http_headers(&mpv, api.media_headers())?;
     mpv.request_log_messages("info")?;
 
