@@ -8,6 +8,8 @@
 //! - [`bus`], [`input`]: the action bus and the
 //!   [`InputSource`](input::InputSource) adapters that feed it.
 //! - [`navigation`]: resolving `Navigate`/`Select`/`Back` by context.
+//! - [`tracks`]: choosing audio and subtitle tracks from the server's
+//!   preferences.
 //! - [`ui`]: the cues the tuner gives the on-screen overlay.
 //! - [`keyboard`] (feature `input-keyboard`), [`mouse`] (`input-mouse`),
 //!   [`gamepad`] (`input-gamepad`): bindings for local input devices.
@@ -38,5 +40,6 @@ pub mod navigation;
 pub mod player;
 #[cfg(feature = "remote")]
 pub mod remote;
+pub mod tracks;
 pub mod tuner;
 pub mod ui;

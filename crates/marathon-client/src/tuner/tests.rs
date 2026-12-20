@@ -8,7 +8,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use marathon_api::{ChannelRef, Direction, EventKind, HistoryEntry, Item, NextItem, Subtitle};
+use marathon_api::{
+    ChannelRef, Direction, EventKind, HistoryEntry, Item, NextItem, Subtitle, TrackPreference,
+    TrackPreferences,
+};
 
 use super::*;
 use crate::ui::GuideRow;
@@ -64,6 +67,8 @@ struct FakeChannel {
     via: Vec<ChannelRef>,
     /// What `now` and `advance` report the server skipped.
     warnings: Vec<String>,
+    /// The track preferences the channel reports.
+    tracks: TrackPreferences,
 }
 
 /// Mimics the server: ordered channels that loop, idempotent advance and
@@ -100,14 +105,14 @@ impl FakeChannel {
             stream_url: url(&item.id),
             stream: None,
             audio_url: None,
-            tracks: Default::default(),
+            tracks: self.tracks.clone(),
             position_ms: self.position_ms,
             item,
             next: Some(NextItem {
                 stream_url: url(&next.id),
                 stream: None,
                 audio_url: None,
-                tracks: Default::default(),
+                tracks: self.tracks.clone(),
                 item: next,
             }),
             resolution_path: std::iter::once(ChannelRef {
@@ -323,6 +328,7 @@ impl Harness {
                     hidden: false,
                     via: Vec::new(),
                     warnings: Vec::new(),
+                    tracks: TrackPreferences::default(),
                 })
                 .collect(),
             history: Vec::new(),
@@ -431,6 +437,7 @@ fn load(id: &str, start_ms: u64) -> Entry {
         url: url(id),
         start_ms,
         subtitles: Vec::new(),
+        tracks: Default::default(),
     })
 }
 
@@ -443,6 +450,32 @@ fn tune_plays_at_saved_position_minus_rewind() {
     assert!(entries.contains(&Entry::Now("c1".into())));
     assert_eq!(entries.last(), Some(&load("c1-1", 10 * MIN - 5_000)));
     assert_eq!(h.playing_item(), "c1-1");
+}
+
+#[test]
+fn track_preferences_go_to_the_player_for_the_item_and_its_prefetch() {
+    let mut h = Harness::new(1, 3);
+    let tracks = TrackPreferences {
+        audio: vec![TrackPreference {
+            lang: Some("eng".into()),
+            ..TrackPreference::default()
+        }],
+        subtitles: vec![TrackPreference {
+            off: true,
+            ..TrackPreference::default()
+        }],
+    };
+    h.server.borrow_mut().channels[0].tracks = tracks.clone();
+    h.tuner.start(Some(1)).unwrap();
+    let loads: Vec<_> = h
+        .take()
+        .into_iter()
+        .filter_map(|e| match e {
+            Entry::Load(request) => Some(request.tracks),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(loads, [tracks]);
 }
 
 #[test]

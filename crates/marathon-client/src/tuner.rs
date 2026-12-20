@@ -745,6 +745,7 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
                 url: now.stream_url.clone(),
                 start_ms,
                 subtitles: subtitle_tracks(&now.item),
+                tracks: now.tracks.clone(),
             });
             let event = Event::NowPlaying {
                 channel_id: now.channel_id.clone(),
@@ -866,6 +867,7 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
                     url: next.stream_url.clone(),
                     start_ms: 0,
                     subtitles: subtitle_tracks(&next.item),
+                    tracks: next.tracks.clone(),
                 });
                 match loaded {
                     Ok(()) => Some(next),

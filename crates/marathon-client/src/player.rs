@@ -2,6 +2,8 @@
 //! video player. The desktop client implements it with libmpv; tests use a
 //! mock.
 
+use marathon_api::TrackPreferences;
+
 /// A sidecar subtitle to load alongside a video.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubtitleTrack {
@@ -21,6 +23,10 @@ pub struct LoadRequest {
     pub start_ms: u64,
     /// Sidecar subtitles to add once the video has loaded.
     pub subtitles: Vec<SubtitleTrack>,
+    /// Which audio and subtitle tracks to select once the file has loaded
+    /// (the sidecar subtitles included). Empty lists leave the player's
+    /// choice alone.
+    pub tracks: TrackPreferences,
 }
 
 /// A player failure that is not about one particular file.
