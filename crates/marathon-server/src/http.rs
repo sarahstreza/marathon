@@ -24,7 +24,7 @@ use marathon_api::{
     DEFAULT_CLIENT, Direction, ErrorBody, ErrorCode, Event, EventKind, Health, HistoryEntry, Item,
     NextItem, Now, PlannedItem, PlaybackSettings, PreviousRequest, ProfileKind, ProfileOption,
     ProfilesRequest, ProgressReport, RelayedEvent, ScanReport, StreamInfo, StreamKind, Subtitle,
-    VersionInfo, VideoCodecSupport,
+    TrackPreference, TrackPreferences, VersionInfo, VideoCodecSupport,
 };
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
@@ -955,7 +955,7 @@ pub(crate) fn safe_join(root: &FsPath, rel: &str) -> Option<PathBuf> {
         client_action, events, openapi,
     ),
     components(schemas(
-        Health, VersionInfo, ChannelSummary, ChannelRef, Now, NextItem, PlannedItem, Item, Subtitle, ProgressReport,
+        Health, VersionInfo, ChannelSummary, ChannelRef, Now, NextItem, PlannedItem, Item, Subtitle, TrackPreference, TrackPreferences, ProgressReport,
         AdvanceRequest, AdvanceReason, PreviousRequest, HistoryEntry, EventKind, ScanReport, ErrorBody,
         ErrorCode, Action, Direction, Event, RelayedEvent, ClientInfo, ClientPlaying,
         ActionAccepted, Capabilities, VideoCodecSupport, ProfilesRequest, ProfileKind,

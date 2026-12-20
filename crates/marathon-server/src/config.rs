@@ -8,6 +8,7 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 
+use marathon_api::{TrackPreference, TrackPreferences};
 use marathon_rules::Rule;
 use serde::Deserialize;
 
@@ -51,6 +52,9 @@ pub struct Config {
     /// with the defaults, if ffmpeg can be found; see [`TranscodeConfig`].
     #[serde(default)]
     pub transcode: Option<TranscodeConfig>,
+    /// The `[playback]` table: default track preferences for every channel.
+    #[serde(default)]
+    pub playback: PlaybackConfig,
     #[serde(rename = "source", default)]
     pub sources: Vec<SourceConfig>,
     #[serde(rename = "channel", default)]
@@ -92,7 +96,9 @@ impl Config {
     ///   [`MAX_NESTING_DEPTH`] (PLAN.md M11);
     /// - `[audio]`'s bitrate is one Opus supports, and it allows at least
     ///   one stream;
-    /// - `[transcode]`'s limits are in range (see [`TranscodeConfig`]).
+    /// - `[transcode]`'s limits are in range (see [`TranscodeConfig`]);
+    /// - track preferences (`[playback]` and per channel) each name a `lang`
+    ///   or `title`, or are `off = true` alone (subtitles only).
     pub fn validate(&self) -> Result<(), ConfigError> {
         let invalid = |msg: String| Err(ConfigError::Invalid(msg));
 
@@ -101,6 +107,17 @@ impl Config {
         }
         if let Some(transcode) = &self.transcode {
             transcode.validate()?;
+        }
+        validate_track_preferences("playback.audio", &self.playback.audio, false)?;
+        validate_track_preferences("playback.subtitles", &self.playback.subtitles, true)?;
+        for channel in &self.channels {
+            let id = &channel.id;
+            if let Some(audio) = &channel.audio {
+                validate_track_preferences(&format!("channel {id:?} audio"), audio, false)?;
+            }
+            if let Some(subs) = &channel.subtitles {
+                validate_track_preferences(&format!("channel {id:?} subtitles"), subs, true)?;
+            }
         }
 
         let has_token = self.server.token.as_deref().is_some_and(|t| !t.is_empty());
@@ -642,6 +659,87 @@ pub struct ChannelConfig {
     /// child channels of others.
     #[serde(default)]
     pub hidden: bool,
+    /// Audio track preferences for this channel, replacing
+    /// `[playback] audio`. Absent inherits.
+    #[serde(default)]
+    pub audio: Option<Vec<TrackPreference>>,
+    /// Subtitle track preferences for this channel, replacing
+    /// `[playback] subtitles`. An empty list is a preference for nothing,
+    /// so it also replaces the default; use `[{ off = true }]` to turn
+    /// subtitles off.
+    #[serde(default)]
+    pub subtitles: Option<Vec<TrackPreference>>,
+}
+
+/// The `[playback]` table: which audio and subtitle tracks to select by
+/// default. Each is a list tried in order; the first entry matching a track
+/// in the file wins, and a file with no match plays as the player would
+/// anyway. A channel's own `audio`/`subtitles` replace these.
+///
+/// ```toml
+/// [playback]
+/// audio = [{ lang = "eng" }]
+/// subtitles = [{ lang = "eng", title = "Full" }, { off = true }]
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlaybackConfig {
+    pub audio: Vec<TrackPreference>,
+    pub subtitles: Vec<TrackPreference>,
+}
+
+impl PlaybackConfig {
+    /// The preferences for an item found through `channels` (the channel
+    /// asked about first, then each child channel down to the item's own):
+    /// the innermost channel that sets a list wins, then the defaults.
+    pub fn resolve<'a>(
+        &self,
+        channels: impl DoubleEndedIterator<Item = &'a ChannelConfig>,
+    ) -> TrackPreferences {
+        let channels: Vec<&ChannelConfig> = channels.rev().collect();
+        let pick = |own: fn(&ChannelConfig) -> &Option<Vec<TrackPreference>>,
+                    default: &Vec<TrackPreference>| {
+            channels
+                .iter()
+                .find_map(|c| own(c).as_ref())
+                .unwrap_or(default)
+                .clone()
+        };
+        TrackPreferences {
+            audio: pick(|c| &c.audio, &self.audio),
+            subtitles: pick(|c| &c.subtitles, &self.subtitles),
+        }
+    }
+}
+
+/// Checks one preference list: every entry names something to match, and
+/// `off` (subtitles only) stands alone.
+fn validate_track_preferences(
+    what: &str,
+    prefs: &[TrackPreference],
+    allow_off: bool,
+) -> Result<(), ConfigError> {
+    for (i, pref) in prefs.iter().enumerate() {
+        let blank = |s: &Option<String>| s.as_deref().is_some_and(|s| s.trim().is_empty());
+        let reason = if pref.off && !allow_off {
+            Some("`off` only applies to subtitles")
+        } else if pref.off && (pref.lang.is_some() || pref.title.is_some()) {
+            Some("`off` cannot be combined with `lang` or `title`")
+        } else if !pref.off && pref.lang.is_none() && pref.title.is_none() {
+            Some("needs a `lang`, a `title`, or `off = true`")
+        } else if blank(&pref.lang) || blank(&pref.title) {
+            Some("`lang` and `title` must not be empty")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(ConfigError::Invalid(format!(
+                "{what} entry {} {reason}",
+                i + 1
+            )));
+        }
+    }
+    Ok(())
 }
 
 impl ChannelConfig {
@@ -1578,6 +1676,86 @@ rule = { kind = "listed" }
                 Path::new(&home).join(".local/share/marathon")
             );
         }
+    }
+
+    fn prefs(toml: &str) -> Result<Config, ConfigError> {
+        let config = Config::from_toml_str(toml)?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    #[test]
+    fn channels_inherit_playback_defaults_and_override_each_list_alone() {
+        let toml = with_channels(&format!(
+            "{}\n{}",
+            channel(
+                "anime",
+                Some(1),
+                LEAF_ITEMS,
+                r#"subtitles = [{ lang = "eng", title = "Signs" }]"#
+            ),
+            channel("plain", Some(2), LEAF_ITEMS, "")
+        )) + "\n[playback]\naudio = [{ lang = \"jpn\" }]\n\
+              subtitles = [{ lang = \"eng\", title = \"Full\" }]\n";
+        let config = prefs(&toml).unwrap();
+        let resolve = |id: &str| config.playback.resolve(config.channel(id).into_iter());
+
+        let anime = resolve("anime");
+        assert_eq!(anime.audio[0].lang.as_deref(), Some("jpn"), "inherited");
+        assert_eq!(anime.subtitles[0].title.as_deref(), Some("Signs"));
+        let plain = resolve("plain");
+        assert_eq!(plain.subtitles[0].title.as_deref(), Some("Full"));
+    }
+
+    #[test]
+    fn the_innermost_channel_that_sets_a_list_wins() {
+        let toml = with_channels(&format!(
+            "{}\n{}\n{}",
+            parent("top", 1, &["mid"]),
+            channel(
+                "mid",
+                None,
+                r#"{ channel = "leaf" }"#,
+                "hidden = true\naudio = [{ lang = \"eng\" }]"
+            ),
+            channel(
+                "leaf",
+                None,
+                LEAF_ITEMS,
+                "hidden = true\nsubtitles = [{ off = true }]"
+            )
+        ));
+        let config = prefs(&toml).unwrap();
+        let chain = ["top", "mid", "leaf"].map(|id| config.channel(id).unwrap());
+        let got = config.playback.resolve(chain.into_iter());
+        assert_eq!(got.audio[0].lang.as_deref(), Some("eng"));
+        assert!(got.subtitles[0].off);
+    }
+
+    #[test]
+    fn an_empty_channel_list_clears_the_default() {
+        let toml = with_channels(&channel("a", Some(1), LEAF_ITEMS, "subtitles = []"))
+            + "\n[playback]\nsubtitles = [{ lang = \"eng\" }]\n";
+        let config = prefs(&toml).unwrap();
+        let got = config.playback.resolve(config.channel("a").into_iter());
+        assert!(got.subtitles.is_empty());
+    }
+
+    #[test]
+    fn rejects_track_preferences_that_match_nothing_or_contradict() {
+        for bad in [
+            "[playback]\nsubtitles = [{}]",
+            "[playback]\nsubtitles = [{ lang = \"\" }]",
+            "[playback]\nsubtitles = [{ off = true, lang = \"eng\" }]",
+            "[playback]\naudio = [{ off = true }]",
+            "[playback]\nsubtitles = [{ langs = \"eng\" }]",
+        ] {
+            let toml = with_channels(&channel("a", Some(1), LEAF_ITEMS, "")) + "\n" + bad;
+            assert!(prefs(&toml).is_err(), "{bad}");
+        }
+        let toml = with_channels(&channel("a", Some(1), LEAF_ITEMS, "audio = [{}]"));
+        let err = prefs(&toml).unwrap_err().to_string();
+        assert!(err.contains("channel \"a\" audio entry 1"), "{err}");
     }
 
     #[test]

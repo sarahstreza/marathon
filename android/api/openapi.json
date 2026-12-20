@@ -2344,6 +2344,10 @@
           },
           "stream_url": {
             "type": "string"
+          },
+          "tracks": {
+            "$ref": "#/components/schemas/TrackPreferences",
+            "description": "Track preferences for `item`, as in [`Now::tracks`]."
           }
         }
       },
@@ -2419,6 +2423,10 @@
           "stream_url": {
             "type": "string",
             "description": "Where to stream `item` from: the original file, or, for a client\nthat chose another quality (PLAN.md M13), a transcode's HLS\nplaylist. Either way a player opens it like any other URL, and\npositions are the item's own."
+          },
+          "tracks": {
+            "$ref": "#/components/schemas/TrackPreferences",
+            "description": "Which audio and subtitle tracks to select in `item`, from the\n`[playback]` table and the channel's own settings. Clients apply\nthem when the file has loaded; an empty list leaves the player's\nchoice alone."
           },
           "warnings": {
             "type": "array",
@@ -2754,6 +2762,48 @@
           "url": {
             "type": "string",
             "description": "Where to fetch the file (an absolute path on the server)."
+          }
+        }
+      },
+      "TrackPreference": {
+        "type": "object",
+        "description": "One entry of a track preference list: which audio or subtitle track a\nclient should select. A list is tried in order and the first entry that\nmatches a track in the file wins; if none does, the player keeps its own\ndefault. See [`TrackPreferences`].",
+        "properties": {
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Language to match, as a two- or three-letter code (`en`, `eng`, `ja`,\n`jpn`). A language's two- and three-letter codes match each other."
+          },
+          "off": {
+            "type": "boolean",
+            "description": "Subtitles only: show no subtitles. Reached only if no earlier entry\nmatched; carries no `lang` or `title`."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text the track's title must contain, ignoring case: tells apart\nseveral tracks of one language (`Full`, `Signs`, `CC`)."
+          }
+        }
+      },
+      "TrackPreferences": {
+        "type": "object",
+        "description": "The audio and subtitle tracks a client should prefer for an item,\nresolved by the server from its configuration. Empty lists mean no\npreference.",
+        "properties": {
+          "audio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackPreference"
+            }
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackPreference"
+            }
           }
         }
       },

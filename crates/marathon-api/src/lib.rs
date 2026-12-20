@@ -132,6 +132,43 @@ pub struct ChannelSummary {
     pub resolution_path: Vec<ChannelRef>,
 }
 
+/// One entry of a track preference list: which audio or subtitle track a
+/// client should select. A list is tried in order and the first entry that
+/// matches a track in the file wins; if none does, the player keeps its own
+/// default. See [`TrackPreferences`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TrackPreference {
+    /// Language to match, as a two- or three-letter code (`en`, `eng`, `ja`,
+    /// `jpn`). A language's two- and three-letter codes match each other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    /// Text the track's title must contain, ignoring case: tells apart
+    /// several tracks of one language (`Full`, `Signs`, `CC`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Subtitles only: show no subtitles. Reached only if no earlier entry
+    /// matched; carries no `lang` or `title`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+}
+
+/// The audio and subtitle tracks a client should prefer for an item,
+/// resolved by the server from its configuration. Empty lists mean no
+/// preference.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TrackPreferences {
+    #[serde(default)]
+    pub audio: Vec<TrackPreference>,
+    #[serde(default)]
+    pub subtitles: Vec<TrackPreference>,
+}
+
+impl TrackPreferences {
+    pub fn is_empty(&self) -> bool {
+        self.audio.is_empty() && self.subtitles.is_empty()
+    }
+}
+
 /// An item to prefetch: what the channel will play after the current item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct NextItem {
@@ -143,6 +180,9 @@ pub struct NextItem {
     /// Where to stream just `item`'s audio from, as in [`Now::audio_url`].
     #[serde(default)]
     pub audio_url: Option<String>,
+    /// Track preferences for `item`, as in [`Now::tracks`].
+    #[serde(default)]
+    pub tracks: TrackPreferences,
 }
 
 /// What a channel is playing: the response to `GET /channels/{id}/now`,
@@ -173,6 +213,12 @@ pub struct Now {
     /// off).
     #[serde(default)]
     pub audio_url: Option<String>,
+    /// Which audio and subtitle tracks to select in `item`, from the
+    /// `[playback]` table and the channel's own settings. Clients apply
+    /// them when the file has loaded; an empty list leaves the player's
+    /// choice alone.
+    #[serde(default)]
+    pub tracks: TrackPreferences,
     /// The item the channel will advance to, for prefetching. Computed
     /// without moving the channel. `None` only if it cannot be determined.
     pub next: Option<NextItem>,

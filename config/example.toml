@@ -39,6 +39,17 @@ data_dir = "~/.local/share/marathon"   # SQLite lives here
 #                                      # folder inside it, emptied at startup); a
 #                                      # tmpfs is ideal. Default: the data_dir
 
+# Which audio and subtitle tracks to select when a file has several, for
+# files that default to the wrong ones. Each is a list, tried in order: the
+# first entry that matches a track in the file wins, and a file matching
+# none plays as the player would anyway. An entry is a `lang` (en or eng
+# both work) and/or a `title` (case-insensitive substring: it tells apart
+# the Full, Signs, and CC tracks of one language). Subtitles can also end
+# with { off = true }. A channel's own `audio` / `subtitles` replace these.
+# [playback]
+# audio = [{ lang = "jpn" }, { lang = "eng" }]
+# subtitles = [{ lang = "eng", title = "Full" }, { lang = "eng" }]
+
 # A filesystem source. Mounted SMB/NFS shares work as ordinary paths.
 [[source]]
 id = "nas"
@@ -88,6 +99,17 @@ number = 6
 name = "Taskmaster"
 items = [{ source = "nas", path = "TV/Taskmaster" }]
 rule = { kind = "grouped", by = "season", groups = "shuffled", within = "ordered" }
+
+# A dual-audio release watched dubbed: English audio with only the signs
+# subtitled. `subtitles = [{ off = true }]` would turn subtitles off.
+# [[channel]]
+# id = "dubbed-anime"
+# number = 11
+# name = "Anime (dubbed)"
+# items = [{ source = "nas", path = "Anime", recursive = true }]
+# rule = { kind = "shuffled" }
+# audio = [{ lang = "eng" }]
+# subtitles = [{ lang = "eng", title = "Signs" }]
 
 # Bag shuffle across two folders (and their subfolders).
 [[channel]]

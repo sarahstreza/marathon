@@ -100,12 +100,14 @@ impl FakeChannel {
             stream_url: url(&item.id),
             stream: None,
             audio_url: None,
+            tracks: Default::default(),
             position_ms: self.position_ms,
             item,
             next: Some(NextItem {
                 stream_url: url(&next.id),
                 stream: None,
                 audio_url: None,
+                tracks: Default::default(),
                 item: next,
             }),
             resolution_path: std::iter::once(ChannelRef {

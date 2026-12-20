@@ -246,6 +246,18 @@ items = [
 rule = { kind = "listed" }
 ```
 
+**Track preferences.** Files often default to the wrong audio or subtitle
+track (a dub, or a signs-only subtitle). `[playback]` lists which tracks to
+select, and a channel's own `audio` / `subtitles` replace those lists
+(a child channel's beat its parents'). Each list is tried in order; an entry
+is a `lang` (`en` and `eng` match alike) and/or a `title` substring (ignoring
+case), so `{ lang = "eng", title = "CC" }` picks the closed captions among
+several English tracks. Subtitles may end with `{ off = true }`. If no entry
+matches, the player's own choice stands. The server resolves the lists into
+`Now.tracks` (and `NextItem.tracks`); clients match them against the file's
+tracks (`marathon_client::tracks`) once it has loaded. Preferences are per
+channel, so watching one show two ways takes two channels.
+
 Filesystem sources treat mounted SMB/NFS shares as ordinary paths, which covers
 networked storage on desktop servers for the MVP.
 

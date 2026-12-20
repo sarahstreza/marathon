@@ -496,9 +496,19 @@ impl App {
             .ok_or_else(|| ApiError::NotFound(format!("no channel {channel_id}")))?
             .config;
         let audio_url = |id: &str| self.audio_enabled().then(|| paths::audio(id));
+        let tracks = |resolved: &Resolved| {
+            self.config().playback.resolve(
+                resolved
+                    .chain
+                    .iter()
+                    .filter_map(|hop| data.channels.get(&hop.channel_id))
+                    .map(|c| &c.config),
+            )
+        };
         let next = next
             .map(|next| {
                 Ok::<_, ApiError>(NextItem {
+                    tracks: tracks(next),
                     item: to_api_item(&next.item)?,
                     stream_url: paths::stream(&next.item.id),
                     stream: None,
@@ -515,6 +525,7 @@ impl App {
             stream_url: paths::stream(&resolved.item.id),
             stream: None,
             audio_url: audio_url(&resolved.item.id),
+            tracks: tracks(resolved),
             next,
             resolution_path: channel_refs(data, resolved),
             warnings,

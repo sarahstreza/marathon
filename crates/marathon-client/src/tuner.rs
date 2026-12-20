@@ -852,6 +852,7 @@ impl<A: Api, P: Player, C: Clock> Tuner<A, P, C> {
             stream_url: next.stream_url.clone(),
             stream: next.stream.clone(),
             audio_url: next.audio_url.clone(),
+            tracks: next.tracks.clone(),
             next: None,
             warnings: Vec::new(),
             ..playing.now.clone()
