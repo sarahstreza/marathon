@@ -1,0 +1,8 @@
+[Flatpak Ref]
+Title=Marathon
+Name=io.github.sarahstreza.Marathon
+Branch=master
+Url=https://sarahstreza.github.io/marathon/repo
+IsRuntime=false
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+Homepage=https://github.com/sarahstreza/marathon

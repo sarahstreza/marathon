@@ -1,0 +1,6 @@
+[Flatpak Repo]
+Title=Marathon
+Comment=Marathon, a TV-channel style video player
+Url=https://sarahstreza.github.io/marathon/repo
+Homepage=https://github.com/sarahstreza/marathon
+DefaultBranch=master
